@@ -832,7 +832,7 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
     </div>
   </div>
 </div>
-<datalist id="dlDocType"><option value="חשבונית מס"><option value="חשבונית מס קבלה"><option value="חשבון עסקה"><option value="קבלה"><option value="תעודת משלוח"></datalist>
+<datalist id="dlDocType"><option value="חשבונית מס"><option value="חשבונית מס קבלה"><option value="חשבון עסקה"><option value="קבלה"><option value="תעודת משלוח"><option value="דוח שירות"></datalist>
 <input type="file" id="scanInput" accept="image/*,application/pdf" hidden>
 <!-- Gmail picker -->
 <div class="overlay" id="overlayGmail" style="z-index:60;">
@@ -979,6 +979,8 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
    ===================================================================== */
 
 const STATE_KEY = "tzahram_budget_state_v1";
+// מסמכים נלווים לחשבונית (לא יורדים מהתקציב): תעודת משלוח, דוח שירות
+const COMPANION_RE = /משלוח|דו["״']?ח\s*שירות/;
 const FB_CONFIG_KEY = "tzahram_budget_fbcfg";
 // אחרי יצירת פרויקט ה-Firebase אפשר להדביק כאן את ה-config כדי שלא יהיה צורך להגדיר בכל מכשיר.
 const DEFAULT_FIREBASE_CONFIG = {
@@ -1288,7 +1290,7 @@ function migrateState(s){
   // סודר עם חשבונית ובלי תאריך סיום — תאריך הסיום הוא תאריך החשבונית (גם לחשבוניות שהועלו לפני שזה נוסף)
   for (const o of s.orders || []){
     if (o.endDate) continue;
-    const inv = (s.invoices || []).find(i => i.orderId === o.id && i.date && !/משלוח/.test(String(i.docType || "")));
+    const inv = (s.invoices || []).find(i => i.orderId === o.id && i.date && !COMPANION_RE.test(String(i.docType || "")));
     if (inv){ o.endDate = inv.date; o.endDateFromInv = inv.id; }
   }
   return s;
@@ -2352,13 +2354,15 @@ function orderRowHtml(o){
           o.endDate && ["סיום", escapeHtml(fmtDateIL(o.endDate))],
           inv && ["חשבונית", `🧾 ${escapeHtml(inv.number || "")} · ${fmtMoney(inv.total)}`],
           !inv && o.invNumber && ["חשבונית", escapeHtml(o.invNumber)],
-          dn && ["תעודת משלוח", `📦 ${escapeHtml(dn.number || "")} · ${fmtMoney(dn.total)}`],
+          ...companionsForOrder(o.id).map(d => [companionLabel(d), `📦 ${escapeHtml(d.number || "")}${Number(d.total) ? ` · ${fmtMoney(d.total)}` : ""}${d.stamped ? " · ✅ חתום" : ""}`]),
           o.flag && ["לטיפול", `<b style="color:#D93025">${escapeHtml(o.flag)}</b>`],
         ].filter(Boolean).map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join("")}</div>
         <div class="item-actions">
           ${inv ? `<button class="mini-btn pri" data-edit-invoice="${inv.id}">🧾 החשבונית</button>` : `<button class="mini-btn pri" data-inv-for-order="${o.id}">🧾 העלאת חשבונית</button>`}
           ${inv?.stamped && !inv.stamped.manual ? `<button class="mini-btn" data-view-stamped="${inv.id}">👁️ החתומה</button>` : inv?.hasFile ? `<button class="mini-btn" data-view-invoice="${inv.id}">👁️ צפייה</button>` : ""}
           ${inv?.stamped && !inv.stamped.manual ? `<button class="mini-btn wa" data-share-invoice="${inv.id}">📤 שליחת החשבונית החתומה</button>` : ""}
+          ${inv ? `<button class="mini-btn" data-companion-for="${o.id}">📦 ${dn ? "עוד מסמך נלווה" : "תעודת משלוח / דוח שירות"}</button>` : ""}
+          ${inv && mergeSet(inv.id) ? `<button class="mini-btn wa" data-merge-share="${inv.id}">📎 קובץ מאוחד</button>` : ""}
           <button class="mini-btn" data-issue-order="${o.id}">📄 1007 PDF</button>
           <button class="mini-btn wa" data-send-order="${o.id}">📤 ${inv?.stamped && !inv.stamped.manual ? "שליחת 1007" : "שליחה"}</button>
           <button class="mini-btn" data-edit-order="${o.id}">✏️ עריכה</button>
@@ -2967,10 +2971,19 @@ function openCount(lines){ const ids = new Set(lines.map(l => l.id)); return sta
 function openIcon(n){ return n ? `<span class="flag-ic open" title="${n} שורות פתוחות בלי חשבונית סגורה">!</span> ` : ""; }
 function flagCount(lines){ const ids = new Set(lines.map(l => l.id)); return state.orders.filter(o => o.flag && ids.has(o.budgetLineId)).length; }
 function invoiceLineId(inv){ return inv.budgetLineId || orderById(inv.orderId)?.budgetLineId || ""; }
-// תעודת משלוח: נשמרת ומוצגת, אבל לא יורדת מהתקציב ולא תופסת את ההזמנה — רק חשבונית נספרת.
-function isDeliveryNote(inv){ return /משלוח/.test(String(inv?.docType || "")); }
+// תעודת משלוח / דוח שירות: נשמרים, נחתמים ומוצגים, אבל לא יורדים מהתקציב ולא תופסים את ההזמנה — רק חשבונית נספרת.
+function isDeliveryNote(inv){ return COMPANION_RE.test(String(inv?.docType || "")); }
+function companionLabel(inv){ return /שירות/.test(String(inv?.docType || "")) ? "דוח שירות" : "תעודת משלוח"; }
 function invoiceForOrder(orderId){ return state.invoices.find(i => i.orderId === orderId && !isDeliveryNote(i)); }
 function deliveryForOrder(orderId){ return state.invoices.find(i => i.orderId === orderId && isDeliveryNote(i)); }
+function companionsForOrder(orderId){ return orderId ? state.invoices.filter(i => i.orderId === orderId && isDeliveryNote(i)) : []; }
+// הזוג לאיחוד: החשבונית של ה-1007 + תעודות המשלוח / דוחות השירות שלה (רק מסמכים עם קובץ)
+function mergeSet(id){
+  const d = state.invoices.find(x => x.id === id); if (!d?.orderId) return null;
+  const inv = invoiceForOrder(d.orderId);
+  const docs = [inv, ...companionsForOrder(d.orderId)].filter(x => x?.hasFile);
+  return inv?.hasFile && docs.length >= 2 ? docs : null;
+}
 const VAT_RATE = 0.18;
 function round2(x){ return Math.round(x * 100) / 100; }
 function invoicePrices(inv){
@@ -3091,6 +3104,7 @@ function renderInvoices(){
         ${i.hasFile ? `<button class="mini-btn pri" data-stamp-invoice="${i.id}">🖋️ ${i.stamped ? "הזזת החותמת" : "חותמת"}</button>` : ""}
         ${i.stamped ? `<button class="mini-btn" data-view-stamped="${i.id}">👁️ החתומה</button>` : i.hasFile ? `<button class="mini-btn" data-view-invoice="${i.id}">👁️ צפייה</button>` : ""}
         ${i.hasFile ? `<button class="mini-btn wa" data-share-invoice="${i.id}">📤 שליחה</button>` : ""}
+        ${mergeSet(i.id) ? `<button class="mini-btn wa" data-merge-share="${i.id}">📎 קובץ מאוחד</button>` : ""}
         ${!i.hasFile && !i.stamped ? `<button class="mini-btn pri" data-mark-checked="${i.id}">✅ סימון כנבדקה והוזרמה</button>` : ""}
         <button class="mini-btn" data-edit-invoice="${i.id}">✏️ עריכה</button>
         <button class="mini-btn danger" data-del-invoice="${i.id}" aria-label="מחיקת החשבונית">🗑️ מחיקה</button>
@@ -3141,6 +3155,7 @@ function setUncertain(map){
   document.querySelectorAll("#overlayInvoice .field").forEach(f => f.classList.remove("uncertain", "invalid"));
   for (const [id, on] of Object.entries(map || {})) if (on) $(id)?.closest(".field")?.classList.add("uncertain");
 }
+let presetDocType = "";
 function openInvoiceForm(id, preset){
   const i = state.invoices.find(x => x.id === id);
   const po = !i && preset?.orderId ? orderById(preset.orderId) : null;
@@ -3149,8 +3164,9 @@ function openInvoiceForm(id, preset){
   fillInvoiceSelects();
   $("iCompany").value = i?.companyId || po?.companyId || "";
   fillOrderSelect(i?.orderId || po?.id);
-  $("invoiceFormTitle").textContent = i ? "עריכת חשבונית" : po ? `חשבונית להזמנה ${po.number || ""}${po.serial ? ` · סודר ${po.serial}` : ""}` : "חשבונית חדשה";
-  $("iDocType").value = i?.docType || "חשבונית מס";
+  $("invoiceFormTitle").textContent = i ? `עריכת ${isDeliveryNote(i) ? companionLabel(i) : "חשבונית"}` : po && preset?.docType ? `${preset.docType} להזמנה ${po.number || ""}${po.serial ? ` · סודר ${po.serial}` : ""}` : po ? `חשבונית להזמנה ${po.number || ""}${po.serial ? ` · סודר ${po.serial}` : ""}` : "חשבונית חדשה";
+  presetDocType = !i && preset?.docType || "";
+  $("iDocType").value = i?.docType || presetDocType || "חשבונית מס";
   $("iNumber").value = i?.number || "";
   setDate("iDate", i?.date || todayISO());
   $("iAlloc").value = i?.allocationNumber || "";
@@ -3529,7 +3545,8 @@ async function scanPendingFile(){
 function applyScan(r){
   const conf = r.confidence || {}, low = k => typeof conf[k] === "number" && conf[k] < 0.7;
   const set = (id, v) => { if (v != null && v !== "") $(id).value = v; };
-  set("iDocType", r.documentType); set("iNumber", r.invoiceNumber); if (r.date) setDate("iDate", r.date);
+  if (!presetDocType || COMPANION_RE.test(String(r.documentType || ""))) set("iDocType", r.documentType);
+  set("iNumber", r.invoiceNumber); if (r.date) setDate("iDate", r.date);
   if (r.amountBeforeVat != null) setNum("iBeforeVat", r.amountBeforeVat);
   if (r.vat != null) setNum("iVat", r.vat);
   if (r.total != null) setNum("iTotal", r.total); set("iAlloc", r.allocationNumber);
@@ -3565,13 +3582,15 @@ function applyScan(r){
 $("btnSaveInvoice").onclick = async () => {
   if (!datesValid(["iDate"])) return;
   const total = numOf("iTotal");
-  if (!(total > 0)){ $("iTotal").closest(".field").classList.add("invalid"); toast("צריך סכום לתשלום"); return; }
+  // תעודת משלוח / דוח שירות: לא חייבים סכום, ולא תופסים את ה-1007 מהחשבונית
+  const isComp = COMPANION_RE.test($("iDocType").value);
+  if (!isComp && !(total > 0)){ $("iTotal").closest(".field").classList.add("invalid"); toast("צריך סכום לתשלום"); return; }
   const chosen = $("iOrder").value;
   if (!chosen && state.orders.some(o => (!$("iCompany").value || o.companyId === $("iCompany").value) && !invoiceForOrder(o.id))
       && !confirm("⚠️ החשבונית לא קושרה לשום 1007 — ולכן שורת ה-1007 תישאר פתוחה.\n\nביטול — לחזור ולבחור את ה-1007 בשדה \"הזמנת עבודה\".\nאישור — לשמור בלי קישור.")){
     const f = $("iOrder").closest(".field"); f.classList.add("invalid"); f.scrollIntoView({ block: "center", behavior: "smooth" }); $("iOrder").focus(); return;
   }
-  const taken = chosen && invoiceForOrder(chosen);
+  const taken = !isComp && chosen && invoiceForOrder(chosen);
   if (taken && taken.id !== editingInvoiceId && !confirm(`להזמנה הזו כבר מקושרת חשבונית ${taken.number || ""}. לקשר גם את זו במקומה?`)) return;
   if (taken && taken.id !== editingInvoiceId) upsert("invoices", Object.assign({}, taken, { orderId: "" }));
   const old = state.invoices.find(x => x.id === editingInvoiceId) || {};
@@ -3586,7 +3605,7 @@ $("btnSaveInvoice").onclick = async () => {
     allocationNumber: $("iAlloc").value.trim(),
     beforeVat: numOf("iBeforeVat") || 0,
     vat: numOf("iVat") || 0,
-    total,
+    total: total || 0,
     budgetLineId: $("iBudget").value === (orderById($("iOrder").value)?.budgetLineId || "\u0000") ? "" : $("iBudget").value,
     description: $("iDesc").value.trim(),
   });
@@ -3860,7 +3879,9 @@ function stampImage(){
   });
 }
 // מרכיבים את החותמת כתמונה אחת (PNG שקוף)
-async function composeStamp(dateISO){
+// כותרת החותמת: חשבונית — "חשבונית נבדקה והוזרמה"; תעודת משלוח / דוח שירות — "נבדק ואושר"
+function stampTitle(inv = stampCtx?.inv){ return inv && isDeliveryNote(inv) ? "נבדק ואושר" : "חשבונית נבדקה והוזרמה"; }
+async function composeStamp(dateISO, title = stampTitle()){
   await Promise.all([document.fonts.load("700 60px Heebo"), document.fonts.load("500 54px Heebo")]).catch(() => {});
   const img = await stampImage();
   const W = 1180, H = 300;
@@ -3871,8 +3892,8 @@ async function composeStamp(dateISO){
   ctx.strokeStyle = "#111"; ctx.lineWidth = 6; ctx.strokeRect(bx, by, bw, bh);
   ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillStyle = "#111";
   const rx = bx + bw - 26;
-  ctx.font = "700 58px Heebo"; ctx.fillText("חשבונית נבדקה והוזרמה", rx, by + 88);
-  const w1 = ctx.measureText("חשבונית נבדקה והוזרמה").width;
+  ctx.font = "700 58px Heebo"; ctx.fillText(title, rx, by + 88);
+  const w1 = ctx.measureText(title).width;
   ctx.fillRect(rx - w1, by + 100, w1, 4);
   ctx.font = "700 54px Heebo"; ctx.fillText("בתאריך:", rx, by + 184);
   const wd = ctx.measureText("בתאריך: ").width;
@@ -4185,7 +4206,7 @@ function markChecked(id){
   toast("סומנה כנבדקה והוזרמה ✓ — הסכום ירד מהתקציב");
 }
 
-function stampedName(inv){ return `חשבונית ${inv.number || ""} חתומה.pdf`.replace(/\s+/g, " ").replace(" .pdf", ".pdf"); }
+function stampedName(inv){ return `${isDeliveryNote(inv) ? companionLabel(inv) : "חשבונית"} ${inv.number || ""} חתומה.pdf`.replace(/\s+/g, " ").replace(" .pdf", ".pdf"); }
 $("btnSaveStamp").onclick = async () => {
   if (!stampCtx?.pos){ toast("החשבונית עוד לא נטענה"); return; }
   stampCtx.ratio = stampCtx.ratio || 0.25;
@@ -4215,6 +4236,7 @@ $("btnSaveStamp").onclick = async () => {
 function invoiceMessage(inv){
   const o = orderById(inv.orderId);
   const ref = o ? ` עבור הזמנת עבודה מס' ${o.number || ""}${o.serial ? ` סודר ${o.serial}` : ""}${o.tzadi ? ` (צ' ${o.tzadi})` : ""}` : "";
+  if (isDeliveryNote(inv)) return `שלום, מצורף ${companionLabel(inv)} ${inv.number || ""}${inv.stamped ? " חתום" : ""}${ref}.`;
   return inv.stamped
     ? `שלום, מצורפת חשבונית ${inv.number || ""} חתומה${ref} — נבדקה והוזרמה בתאריך ${fmtDateIL(inv.stamped.date)}.`
     : `שלום, מצורפת חשבונית ${inv.number || ""}${ref}.`;
@@ -4228,7 +4250,80 @@ async function openInvoiceShare(id){
     title: inv.stamped ? "שליחת החשבונית החתומה" : "שליחת החשבונית",
     fileName: name, mime: inv.stamped ? "application/pdf" : (inv.fileType || "application/pdf"),
     shareName: asciiFileName(`Invoice_${inv.number || ""}${inv.stamped ? "_" + fmtDateIL(inv.stamped.date).replace(/\//g, "-") : ""}${(name.match(/\.[A-Za-z0-9]+$/) || [".pdf"])[0]}`),
-    blobP, message: invoiceMessage(inv), subject: `חשבונית ${inv.number || ""}`.trim(),
+    blobP, message: invoiceMessage(inv), subject: `${isDeliveryNote(inv) ? companionLabel(inv) : "חשבונית"} ${inv.number || ""}`.trim(),
+    company: companyById(inv.companyId) || {}, extra: mergeExtra(inv),
+  });
+  bindMergeExtra();
+}
+/* ---------- חשבונית + תעודת משלוח / דוח שירות בקובץ אחד ----------
+   כל מסמך נחתם בנפרד (תאריך ומיקום החותמת לבחירתך), ואז מאחדים: החשבונית ראשונה, אחריה המסמכים הנלווים.
+   הקובץ המאוחד נבנה בכל פעם מהקבצים החתומים — לא נשמר בנפרד ולא משפיע על התקציב. */
+function mergeExtra(inv){
+  if (!inv?.orderId) return "";
+  const set = mergeSet(inv.id);
+  const unsigned = (set || []).filter(d => !d.stamped || d.stamped.manual);
+  const sign = unsigned.map(d => `<button class="send-btn" data-sign-doc="${d.id}"><span class="ic">🖋️</span><span>חתימה על ${escapeHtml(isDeliveryNote(d) ? companionLabel(d) : "החשבונית")} ${escapeHtml(d.number || "")}<small>לפני האיחוד לקובץ אחד</small></span></button>`).join("");
+  const merge = set ? `<button class="send-btn wa" data-merge-share="${inv.id}" style="border-color:var(--pri);"><span class="ic">📎</span><span>חשבונית + ${escapeHtml(set.filter(isDeliveryNote).map(companionLabel).join(" + "))} בקובץ אחד<small>${unsigned.length ? "יש מסמך שעוד לא נחתם — הוא ייכנס בלי חותמת" : "כל המסמכים חתומים ✓"}</small></span></button>` : "";
+  const add = !isDeliveryNote(inv) && !companionsForOrder(inv.orderId).length ? `<button class="send-btn" data-companion-for="${inv.orderId}"><span class="ic">📦</span><span>הוספת תעודת משלוח / דוח שירות<small>כדי לשלוח יחד עם החשבונית בקובץ אחד</small></span></button>` : "";
+  return sign || merge || add ? `<div class="field-group-title">קובץ מאוחד</div>${sign}${merge}${add}` : "";
+}
+function bindMergeExtra(){
+  $("sendBody").querySelectorAll("[data-sign-doc]").forEach(b => b.onclick = () => { closeSheet("overlaySend"); openStampSheet(b.dataset.signDoc); });
+  $("sendBody").querySelectorAll("[data-merge-share]").forEach(b => b.onclick = () => openMergedShare(b.dataset.mergeShare));
+  $("sendBody").querySelectorAll("[data-companion-for]").forEach(b => b.onclick = () => { closeSheet("overlaySend"); pickCompanionType(b.dataset.companionFor); });
+}
+function pickCompanionType(orderId){
+  const ans = prompt("איזה מסמך מעלים?\n1 — תעודת משלוח\n2 — דוח שירות", "1");
+  if (ans === null) return;
+  const docType = String(ans).trim() === "2" || /שירות/.test(ans) ? "דוח שירות" : "תעודת משלוח";
+  openInvoiceForm(null, { orderId, docType });
+}
+async function docPdfBytes(d){
+  const signed = d.stamped && !d.stamped.manual;
+  const rec = await loadFile(signed ? d.id + "_s" : d.id, { progress: true });
+  if (!rec) throw new Error(`הקובץ של ${isDeliveryNote(d) ? companionLabel(d) : "החשבונית"} ${d.number || ""} לא נמצא`);
+  return { rec, type: signed ? "application/pdf" : (rec.type || rec.blob.type || d.fileType || "") };
+}
+async function buildMergedPdf(docs){
+  const { PDFDocument } = await loadPdfLib();
+  const out = await PDFDocument.create();
+  for (const d of docs){
+    const { rec, type } = await docPdfBytes(d);
+    if (/pdf/.test(type)){
+      let src;
+      try{ src = await PDFDocument.load(await rec.blob.arrayBuffer(), { ignoreEncryption: true }); }
+      catch(e){ throw new Error(`לא הצלחתי לפתוח את ה-PDF של ${d.number || "המסמך"}`); }
+      (await out.copyPages(src, src.getPageIndices())).forEach(pg => out.addPage(pg));
+      continue;
+    }
+    let bytes = await rec.blob.arrayBuffer(), t = type;
+    if (!/jpe?g|png/.test(t)){
+      const bmp = await createImageBitmap(rec.blob);
+      const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+      cv.getContext("2d").drawImage(bmp, 0, 0);
+      bytes = await (await new Promise(r => cv.toBlob(r, "image/jpeg", 0.9))).arrayBuffer(); t = "image/jpeg";
+    }
+    const im = /png/.test(t) ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+    const W = 595.28, H = W * im.height / im.width;
+    out.addPage([W, H]).drawImage(im, { x: 0, y: 0, width: W, height: H });
+  }
+  out.setTitle(docs.map(d => `${isDeliveryNote(d) ? companionLabel(d) : "חשבונית"} ${d.number || ""}`.trim()).join(" + "));
+  return new Blob([await out.save()], { type: "application/pdf" });
+}
+function openMergedShare(id){
+  const docs = mergeSet(id);
+  if (!docs){ toast("צריך חשבונית ותעודת משלוח / דוח שירות עם קובץ, באותה 1007"); return; }
+  const inv = docs[0], o = orderById(inv.orderId), extras = docs.slice(1);
+  const labels = extras.map(companionLabel).join(" + ");
+  const name = `חשבונית ${inv.number || ""} + ${labels}.pdf`.replace(/\s+/g, " ");
+  const ref = o ? ` עבור הזמנת עבודה מס' ${o.number || ""}${o.serial ? ` סודר ${o.serial}` : ""}${o.tzadi ? ` (צ' ${o.tzadi})` : ""}` : "";
+  const signedAll = docs.every(d => d.stamped && !d.stamped.manual);
+  openFileShareSheet({
+    title: "שליחת קובץ מאוחד", fileName: name, mime: "application/pdf",
+    shareName: asciiFileName(`Invoice_${inv.number || ""}_merged.pdf`),
+    blobP: buildMergedPdf(docs),
+    message: `שלום, מצורפים בקובץ אחד חשבונית ${inv.number || ""} ו${labels} ${extras.map(d => d.number).filter(Boolean).join(", ")}${signedAll ? " חתומים" : ""}${ref}.`.replace(/\s+/g, " "),
+    subject: `חשבונית ${inv.number || ""} + ${labels}`.trim(),
     company: companyById(inv.companyId) || {},
   });
 }
@@ -4270,6 +4365,8 @@ $("view").addEventListener("click", e => {
   const dO = e.target.closest("[data-del-order]"); if (dO) return deleteOrder(dO.dataset.delOrder);
   const dI = e.target.closest("[data-del-invoice]"); if (dI) return deleteInvoice(dI.dataset.delInvoice);
   const ifo = e.target.closest("[data-inv-for-order]"); if (ifo) return openInvoiceForm(null, { orderId: ifo.dataset.invForOrder });
+  const cfo = e.target.closest("[data-companion-for]"); if (cfo) return pickCompanionType(cfo.dataset.companionFor);
+  const ms = e.target.closest("[data-merge-share]"); if (ms) return openMergedShare(ms.dataset.mergeShare);
   const mc = e.target.closest("[data-mark-checked]"); if (mc) return markChecked(mc.dataset.markChecked);
   const nb = e.target.closest("[data-new-order-for]"); if (nb) return openOrderForm(null, { companyId: nb.dataset.newOrderFor });
 });

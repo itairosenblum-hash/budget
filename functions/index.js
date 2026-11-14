@@ -91,7 +91,7 @@ Most documents are in Hebrew. Write Hebrew output text; keep names exactly as pr
 Rules:
 - supplierName: the issuing business (the seller), NOT the customer. The customer is usually צה"ל / משרד הביטחון / חיל הים / a military unit — never return that as the supplier. Drop legal suffixes like בע"מ unless part of the brand.
 - supplierTaxId: the seller's ח.פ / ע.מ / עוסק מורשה / ת.ז number, digits only (usually 9 digits). null if absent.
-- documentType: the document title as printed, e.g. "חשבונית מס", "חשבונית מס קבלה", "חשבון עסקה", "קבלה", "הצעת מחיר".
+- documentType: the document title as printed, e.g. "חשבונית מס", "חשבונית מס קבלה", "חשבון עסקה", "קבלה", "הצעת מחיר", "תעודת משלוח", "דוח שירות".
 - invoiceNumber: the document's own number (מס' חשבונית / מספר מסמך), as printed.
 - date: the document's issue date, YYYY-MM-DD. Israeli documents print day first (DD/MM/YY or DD.MM.YYYY).
 - amountBeforeVat: total before VAT (סה"כ לפני מע"מ), a number, or null.
