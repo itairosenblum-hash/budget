@@ -638,6 +638,28 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
   @media (min-width: 1500px){
     .co-list{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:10px;}
   }
+
+  /* ---- חיתוך ויישור מסמך (Auto-crop & Deskew) ---- */
+  .dc-ov{position:fixed;inset:0;z-index:80;background:#0d0f0b;display:none;flex-direction:column;color:#fff;}
+  .dc-ov.show{display:flex;}
+  .dc-top{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 8px;}
+  .dc-top h3{margin:0;font-size:16px;flex:1;}
+  .dc-hint{font-size:12.5px;color:rgba(255,255,255,.7);padding:0 14px 6px;min-height:18px;}
+  .dc-stage{flex:1;position:relative;direction:ltr;touch-action:none;overflow:hidden;}
+  .dc-stage canvas.dc-img{position:absolute;}
+  .dc-stage svg{position:absolute;inset:0;width:100%;height:100%;}
+  .dc-stage .dc-h{fill:rgba(255,255,255,.25);stroke:#fff;stroke-width:2.5;cursor:grab;}
+  .dc-stage .dc-poly{fill:rgba(120,190,80,.16);stroke:#8FD14F;stroke-width:2.5;}
+  .dc-loupe{position:absolute;top:10px;width:120px;height:120px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 18px rgba(0,0,0,.5);display:none;pointer-events:none;}
+  .dc-bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px 12px 4px;}
+  .dc-bar button,.dc-bar label{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:99px;padding:8px 12px;font-size:13.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
+  .dc-bar input{accent-color:#8FD14F;}
+  .dc-bar select{background:#22261e;color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:99px;padding:7px 10px;font-size:13px;}
+  .dc-main{display:flex;gap:10px;padding:8px 12px calc(14px + env(safe-area-inset-bottom,0px));}
+  .dc-main button{flex:1;border-radius:99px;padding:13px;font-size:15px;font-weight:800;cursor:pointer;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;}
+  .dc-main button.ok{background:#5E8C2F;border-color:#5E8C2F;flex:1.6;}
+  .dc-busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);font-weight:700;}
+  .dc-busy.show{display:flex;}
 </style>
 </head>
 <body>
@@ -801,6 +823,8 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
     <h2 id="invoiceFormTitle">חשבונית חדשה</h2>
     <div class="file-row">
       <label class="mini-btn" style="cursor:pointer;">📎 צירוף קובץ<input type="file" id="iFileInput" accept="image/*,application/pdf" hidden></label>
+      <label class="mini-btn" style="cursor:pointer;">📷 צילום<input type="file" id="iCamInput" accept="image/*" capture="environment" hidden></label>
+      <button class="mini-btn" id="btnCropFile" type="button">✂️ חיתוך</button>
       <span class="fname" id="iFileName">לא צורף קובץ — אפשר גם לגרור לכאן</span>
       <button class="mini-btn" id="btnViewInvFile" type="button">👁️ צפייה</button>
       <button class="mini-btn" id="btnGmail" type="button">📧 מ-Gmail</button>
@@ -833,6 +857,33 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
   </div>
 </div>
 <datalist id="dlDocType"><option value="חשבונית מס"><option value="חשבונית מס קבלה"><option value="חשבון עסקה"><option value="קבלה"><option value="תעודת משלוח"><option value="דוח שירות"></datalist>
+<!-- חיתוך ויישור מסמך -->
+<div class="dc-ov" id="dcOverlay" role="dialog" aria-label="חיתוך ויישור מסמך">
+  <div class="dc-top"><h3>✂️ חיתוך ויישור</h3><button class="mini-btn" id="dcCancel" type="button">ביטול</button></div>
+  <div class="dc-hint" id="dcHint"></div>
+  <div class="dc-stage" id="dcStage">
+    <canvas class="dc-img" id="dcCanvas"></canvas>
+    <svg id="dcSvg"><polygon class="dc-poly" id="dcPoly"/><circle class="dc-h" r="15" data-i="0"/><circle class="dc-h" r="15" data-i="1"/><circle class="dc-h" r="15" data-i="2"/><circle class="dc-h" r="15" data-i="3"/></svg>
+    <canvas class="dc-loupe" id="dcLoupe" width="240" height="240"></canvas>
+    <div class="dc-busy" id="dcBusy">מעבד…</div>
+  </div>
+  <div class="dc-bar">
+    <button type="button" id="dcRotate">⟳ סיבוב</button>
+    <button type="button" id="dcAuto">🎯 זיהוי אוטומטי</button>
+    <button type="button" id="dcFull">⛶ כל התמונה</button>
+    <label><input type="checkbox" id="dcEnhance"> ✨ שיפור ניגודיות</label>
+    <select id="dcMode" aria-label="מצב חיתוך בצילום">
+      <option value="ask">בכל צילום: לשאול</option>
+      <option value="auto">בכל צילום: אוטומטי</option>
+      <option value="off">בכל צילום: כבוי</option>
+    </select>
+  </div>
+  <div class="dc-main">
+    <button type="button" class="ok" id="dcOk">✓ חיתוך ויישור</button>
+    <button type="button" id="dcSkip">בלי חיתוך</button>
+  </div>
+</div>
+<input type="file" id="camInput" accept="image/*" capture="environment" hidden>
 <input type="file" id="scanInput" accept="image/*,application/pdf" hidden>
 <!-- Gmail picker -->
 <div class="overlay" id="overlayGmail" style="z-index:60;">
@@ -3067,6 +3118,10 @@ function renderInvoices(){
       <span class="ic" style="background:var(--amber-tint);">📷</span>
       <span>סריקת חשבונית<small>מצלמים או בוחרים תמונה / PDF — הפרטים מתמלאים אוטומטית</small></span>
     </button>
+    <button class="send-btn" id="btnCamInvoice" style="margin-top:6px;">
+      <span class="ic" style="background:var(--amber-tint);">✂️</span>
+      <span>צילום עם חיתוך ויישור<small>פותח את המצלמה, מזהה את גבולות הדף ומיישר אותו</small></span>
+    </button>
     ${bar}
     ${co ? coBackBar("invoicesCo", co, `${list.length} מסמכים · ${fmtMoney(sum)}`) : ""}
     <div class="section-title"><span>חשבוניות${filt.invoicesYear !== "all" ? ` · ${escapeHtml(yearLabel(filt.invoicesYear))}` : ""}${!co && !search ? " לפי חברה" : ""}</span><span class="tnum">${list.length} · ${fmtMoney(sum)}</span></div>`;
@@ -3145,6 +3200,7 @@ function syncInvoiceBudget(){
 function renderFileRow(name){
   $("iFileName").textContent = name || "לא צורף קובץ — אפשר גם לגרור לכאן";
   $("btnScanFile").style.display = (pendingFile) ? "" : "none";
+  $("btnCropFile").style.display = (pendingFile && /^image\//.test(pendingFile.type)) ? "" : "none";
   $("btnRemoveFile").style.display = name ? "" : "none";
   // צפייה בקובץ שכבר שמור (החתום אם יש, אחרת המקור)
   const saved = !pendingFile && !pendingFileRemoved && state.invoices.find(x => x.id === editingInvoiceId);
@@ -3202,6 +3258,264 @@ $("iOrder").addEventListener("change", () => {
   if (a > 0 && v >= 0 && numOf("iTotal") == null) setNum("iTotal", round2(a + v));
 }));
 
+/* ---------- חיתוך ויישור מסמך (Auto-crop & Deskew) ----------
+   זיהוי גבולות הדף בתמונה (סף Otsu → הרכיב הבהיר הגדול → מעטפת קמורה → המרובע בעל השטח המרבי),
+   ואז יישור פרספקטיבה (הומוגרפיה) לדף ישר. הכל רץ במכשיר, בלי ספריות חיצוניות. */
+const DC_MODE_KEY = "tzahram_doccrop_mode", DC_ENH_KEY = "tzahram_doccrop_enhance";
+function dcGetMode(){ try{ return localStorage.getItem(DC_MODE_KEY) || "ask"; }catch(e){ return "ask"; } }
+
+// מקבל ImageData קטן, מחזיר {quad:[[x,y]x4] (שמאל-עליון, ימין-עליון, ימין-תחתון, שמאל-תחתון), ok}
+function dcDetect(img){
+  const { width: w, height: h, data } = img, n = w * h;
+  let g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = data[i*4] * .299 + data[i*4+1] * .587 + data[i*4+2] * .114;
+  // טשטוש קופסה פעמיים (מבטל טקסט ורעש בתוך הדף)
+  const blur = (src, r) => {
+    const tmp = new Float32Array(n), out = new Float32Array(n);
+    for (let y = 0; y < h; y++){ let acc = 0, c = 0;
+      for (let x = -r; x < w; x++){
+        if (x + r < w){ acc += src[y*w + x + r]; c++; }
+        if (x - r - 1 >= 0){ acc -= src[y*w + x - r - 1]; c--; }
+        if (x >= 0) tmp[y*w + x] = acc / c; } }
+    for (let x = 0; x < w; x++){ let acc = 0, c = 0;
+      for (let y = -r; y < h; y++){
+        if (y + r < h){ acc += tmp[(y + r)*w + x]; c++; }
+        if (y - r - 1 >= 0){ acc -= tmp[(y - r - 1)*w + x]; c--; }
+        if (y >= 0) out[y*w + x] = acc / c; } }
+    return out;
+  };
+  g = blur(blur(g, 3), 3);
+  // Otsu
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < n; i++) hist[g[i] | 0]++;
+  let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let sB = 0, wB = 0, best = 0, thr = 128;
+  for (let t = 0; t < 256; t++){
+    wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+    sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2;
+    if (v > best){ best = v; thr = t; }
+  }
+  // רכיבים קשירים בהירים — בוחרים את הגדול, עם העדפה לרכיב שמכסה את מרכז התמונה
+  const lab = new Int32Array(n), stack = new Int32Array(n);
+  let id = 0, bestId = 0, bestScore = 0, bestArea = 0;
+  for (let s = 0; s < n; s++){
+    if (lab[s] || g[s] <= thr) continue;
+    id++; let sp = 0, area = 0, centre = false; stack[sp++] = s; lab[s] = id;
+    while (sp){
+      const p = stack[--sp]; area++;
+      const x = p % w, y = (p / w) | 0;
+      if (Math.abs(x - w/2) < w*.1 && Math.abs(y - h/2) < h*.1) centre = true;
+      if (x > 0 && !lab[p-1] && g[p-1] > thr){ lab[p-1] = id; stack[sp++] = p-1; }
+      if (x < w-1 && !lab[p+1] && g[p+1] > thr){ lab[p+1] = id; stack[sp++] = p+1; }
+      if (y > 0 && !lab[p-w] && g[p-w] > thr){ lab[p-w] = id; stack[sp++] = p-w; }
+      if (y < h-1 && !lab[p+w] && g[p+w] > thr){ lab[p+w] = id; stack[sp++] = p+w; }
+    }
+    const score = area * (centre ? 2 : 1);
+    if (score > bestScore){ bestScore = score; bestId = id; bestArea = area; }
+  }
+  const full = [[0,0],[w-1,0],[w-1,h-1],[0,h-1]];
+  if (!bestId || bestArea < n * .12) return { quad: full, ok: false };
+  // נקודות שפה: הקצה השמאלי והימני של הרכיב בכל שורה
+  const pts = [];
+  for (let y = 0; y < h; y++){
+    let a = -1, b = -1;
+    for (let x = 0; x < w; x++) if (lab[y*w + x] === bestId){ if (a < 0) a = x; b = x; }
+    if (a >= 0){ pts.push([a, y]); if (b !== a) pts.push([b, y]); }
+  }
+  // מעטפת קמורה (monotone chain)
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const cross = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]);
+  const lo = [], up = [];
+  for (const p of pts){ while (lo.length >= 2 && cross(lo[lo.length-2], lo[lo.length-1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--){ const p = pts[i]; while (up.length >= 2 && cross(up[up.length-2], up[up.length-1], p) <= 0) up.pop(); up.push(p); }
+  let hull = lo.slice(0, -1).concat(up.slice(0, -1));
+  if (hull.length < 4) return { quad: full, ok: false };
+  if (hull.length > 48){ const step = hull.length / 48; hull = Array.from({ length: 48 }, (_, i) => hull[Math.floor(i * step)]); }
+  // המרובע בעל השטח המרבי שקודקודיו על המעטפת
+  const m = hull.length, tri = (a, b, c) => Math.abs(cross(a, b, c)) / 2;
+  let bq = null, ba = 0;
+  for (let i = 0; i < m; i++) for (let j = i+1; j < m; j++) for (let k = j+1; k < m; k++){
+    const t = tri(hull[i], hull[j], hull[k]);
+    for (let l = k+1; l < m; l++){
+      const a = t + tri(hull[i], hull[k], hull[l]);
+      if (a > ba){ ba = a; bq = [hull[i], hull[j], hull[k], hull[l]]; }
+    }
+  }
+  // הטשטוש "מעגל" את הפינות פנימה — מרחיקים כל פינה מעט מהמרכז
+  const cx = bq.reduce((a, p) => a + p[0]/4, 0), cy = bq.reduce((a, p) => a + p[1]/4, 0);
+  const quad = dcOrder(bq.map(p => { const dx = p[0]-cx, dy = p[1]-cy, L = Math.hypot(dx, dy) || 1;
+    return [Math.max(0, Math.min(w-1, p[0] + dx/L*2)), Math.max(0, Math.min(h-1, p[1] + dy/L*2))]; }));
+  const ok = ba > n * .12 && ba < n * .985 && ba > bestArea * .8;
+  return { quad: ok ? quad : full, ok };
+}
+// סידור: שמאל-עליון, ימין-עליון, ימין-תחתון, שמאל-תחתון
+function dcOrder(q){
+  const c = q.reduce((a, p) => [a[0] + p[0]/4, a[1] + p[1]/4], [0, 0]);
+  const s = q.slice().sort((a, b) => Math.atan2(a[1]-c[1], a[0]-c[0]) - Math.atan2(b[1]-c[1], b[0]-c[0]));
+  // אחרי המיון לפי זווית (בכיוון השעון במסך): מתחילים מהנקודה עם x+y מינימלי
+  let k = 0; s.forEach((p, i) => { if (p[0]+p[1] < s[k][0]+s[k][1]) k = i; });
+  return s.slice(k).concat(s.slice(0, k));
+}
+// הומוגרפיה מריבוע היחידה למרובע (Heckbert)
+function dcSquareToQuad(q){
+  const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] = q;
+  const dx1 = x1-x2, dx2 = x3-x2, dy1 = y1-y2, dy2 = y3-y2, sx = x0-x1+x2-x3, sy = y0-y1+y2-y3;
+  let g = 0, h = 0;
+  if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9){
+    const d = dx1*dy2 - dx2*dy1;
+    g = (sx*dy2 - dx2*sy) / d; h = (dx1*sy - sx*dy1) / d;
+  }
+  return [x1-x0+g*x1, x3-x0+h*x3, x0, y1-y0+g*y1, y3-y0+h*y3, y0, g, h];
+}
+// יישור: src = canvas במלוא הרזולוציה, quad בקואורדינטות של src
+function dcWarp(src, quad, enhance){
+  const d = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+  let W = Math.max(d(quad[0], quad[1]), d(quad[3], quad[2])), H = Math.max(d(quad[0], quad[3]), d(quad[1], quad[2]));
+  const sc = Math.min(1, 2200 / Math.max(W, H)); W = Math.max(8, Math.round(W*sc)); H = Math.max(8, Math.round(H*sc));
+  const sw = src.width, sh = src.height, sd = src.getContext("2d").getImageData(0, 0, sw, sh).data;
+  const out = document.createElement("canvas"); out.width = W; out.height = H;
+  const octx = out.getContext("2d"), od = octx.createImageData(W, H), o = od.data;
+  const [a, b, c, dd, e, f, g, h] = dcSquareToQuad(quad);
+  for (let y = 0; y < H; y++){
+    const v = (y + .5) / H;
+    for (let x = 0; x < W; x++){
+      const u = (x + .5) / W, z = g*u + h*v + 1;
+      let px = (a*u + b*v + c) / z - .5, py = (dd*u + e*v + f) / z - .5;
+      if (px < 0) px = 0; if (py < 0) py = 0; if (px > sw-1.001) px = sw-1.001; if (py > sh-1.001) py = sh-1.001;
+      const ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy, i0 = (iy*sw + ix)*4, i1 = i0 + sw*4, oi = (y*W + x)*4;
+      for (let ch = 0; ch < 3; ch++){
+        const t = sd[i0+ch] + (sd[i0+4+ch] - sd[i0+ch]) * fx, bt = sd[i1+ch] + (sd[i1+4+ch] - sd[i1+ch]) * fx;
+        o[oi+ch] = t + (bt - t) * fy;
+      }
+      o[oi+3] = 255;
+    }
+  }
+  if (enhance) dcEnhance(o);
+  octx.putImageData(od, 0, 0);
+  return out;
+}
+// שיפור ניגודיות: מתיחה לפי אחוזונים 1%/97% של הבהירות (רקע הדף נהיה לבן, טקסט כהה)
+function dcEnhance(o){
+  const hist = new Uint32Array(256), n = o.length / 4;
+  for (let i = 0; i < o.length; i += 4) hist[(o[i]*.299 + o[i+1]*.587 + o[i+2]*.114) | 0]++;
+  const pct = p => { let acc = 0; for (let t = 0; t < 256; t++){ acc += hist[t]; if (acc >= n*p) return t; } return 255; };
+  const lo = pct(.01), hi = Math.max(lo + 30, pct(.97)), k = 255 / (hi - lo);
+  for (let i = 0; i < o.length; i += 4) for (let ch = 0; ch < 3; ch++) o[i+ch] = (o[i+ch] - lo) * k;
+}
+
+// ממשק: מחזיר Promise<File|null>. forceMode="ask" — תמיד פותח את העורך.
+async function docCrop(file, forceMode){
+  const mode = forceMode || dcGetMode();
+  if (mode === "off") return file;
+  let bmp;
+  try{ bmp = await createImageBitmap(file); }catch(e){ return file; }
+  // מקור במלוא הרזולוציה (עד 3200px) — עליו מבצעים את היישור
+  const mk = (W, H) => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
+  const s0 = Math.min(1, 3200 / Math.max(bmp.width, bmp.height));
+  let src = mk(Math.round(bmp.width*s0), Math.round(bmp.height*s0));
+  src.getContext("2d").drawImage(bmp, 0, 0, src.width, src.height);
+  bmp.close && bmp.close();
+  const detect = () => {
+    const s = Math.min(1, 420 / Math.max(src.width, src.height)), sm = mk(Math.round(src.width*s), Math.round(src.height*s));
+    const ctx = sm.getContext("2d"); ctx.drawImage(src, 0, 0, sm.width, sm.height);
+    const r = dcDetect(ctx.getImageData(0, 0, sm.width, sm.height));
+    const k = src.width / sm.width;
+    return { ok: r.ok, quad: r.quad.map(p => [p[0]*k, p[1]*k]) };
+  };
+  const name = file.name.replace(/\.\w+$/, "") + ".jpg";
+  const toFile = cv => new Promise(res => cv.toBlob(b => res(b ? new File([b], name, { type: "image/jpeg" }) : file), "image/jpeg", .88));
+  const enhanceOn = () => { try{ return localStorage.getItem(DC_ENH_KEY) === "1"; }catch(e){ return false; } };
+
+  let det = detect();
+  if (mode === "auto" && det.ok){ toast("הדף זוהה, נחתך ויושר ✂️"); return toFile(dcWarp(src, det.quad, enhanceOn())); }
+
+  // עורך ידני
+  return new Promise(resolve => {
+    const ov = $("dcOverlay"), stage = $("dcStage"), cv = $("dcCanvas"), svg = $("dcSvg"), poly = $("dcPoly"),
+          loupe = $("dcLoupe"), hs = [...svg.querySelectorAll(".dc-h")];
+    let quad = det.quad, view = { s: 1, ox: 0, oy: 0 };
+    $("dcEnhance").checked = enhanceOn(); $("dcMode").value = dcGetMode();
+    const hint = () => $("dcHint").textContent = det.ok ? "גבולות הדף זוהו — אפשר לגרור את הפינות לדיוק" : "לא זוהה דף בבירור — גררו את 4 הפינות לפינות המסמך";
+    const layout = () => {
+      const r = stage.getBoundingClientRect(), pad = 22;
+      const s = Math.min((r.width - pad*2) / src.width, (r.height - pad*2) / src.height);
+      view = { s, ox: (r.width - src.width*s) / 2, oy: (r.height - src.height*s) / 2 };
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = Math.round(src.width*s*dpr); cv.height = Math.round(src.height*s*dpr);
+      cv.style.width = src.width*s + "px"; cv.style.height = src.height*s + "px";
+      cv.style.left = view.ox + "px"; cv.style.top = view.oy + "px";
+      cv.getContext("2d").drawImage(src, 0, 0, cv.width, cv.height);
+      draw();
+    };
+    const toScr = p => [p[0]*view.s + view.ox, p[1]*view.s + view.oy];
+    const draw = () => {
+      const sp = quad.map(toScr);
+      poly.setAttribute("points", sp.map(p => p.join(",")).join(" "));
+      hs.forEach((c, i) => { c.setAttribute("cx", sp[i][0]); c.setAttribute("cy", sp[i][1]); });
+    };
+    const showLoupe = p => {
+      // זכוכית מגדלת: הגדלה פי 2.5 ביחס לתצוגה, כדי לדייק בפינה מתחת לאצבע
+      const L = 240, ctx = loupe.getContext("2d"), srcSz = 120 / (2.5 * view.s);
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, L, L);
+      ctx.drawImage(src, p[0] - srcSz/2, p[1] - srcSz/2, srcSz, srcSz, 0, 0, L, L);
+      ctx.strokeStyle = "#8FD14F"; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(L/2, L/2 - 18); ctx.lineTo(L/2, L/2 + 18); ctx.moveTo(L/2 - 18, L/2); ctx.lineTo(L/2 + 18, L/2); ctx.stroke();
+      const sp = toScr(p), r = stage.getBoundingClientRect();
+      loupe.style.display = "block";
+      loupe.style.left = (sp[0] < r.width/2 ? r.width - 132 : 12) + "px";
+    };
+    let drag = -1;
+    const onDown = e => {
+      const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      let bi = -1, bd = 44;
+      quad.forEach((p, i) => { const sp = toScr(p), dd = Math.hypot(sp[0]-mx, sp[1]-my); if (dd < bd){ bd = dd; bi = i; } });
+      if (bi < 0) return;
+      drag = bi; stage.setPointerCapture(e.pointerId); e.preventDefault(); showLoupe(quad[bi]);
+    };
+    const onMove = e => {
+      if (drag < 0) return;
+      const r = stage.getBoundingClientRect();
+      const x = Math.max(0, Math.min(src.width - 1, (e.clientX - r.left - view.ox) / view.s));
+      const y = Math.max(0, Math.min(src.height - 1, (e.clientY - r.top - view.oy) / view.s));
+      quad[drag] = [x, y]; draw(); showLoupe(quad[drag]);
+    };
+    const onUp = () => { drag = -1; loupe.style.display = "none"; };
+    stage.addEventListener("pointerdown", onDown); stage.addEventListener("pointermove", onMove);
+    stage.addEventListener("pointerup", onUp); stage.addEventListener("pointercancel", onUp);
+    window.addEventListener("resize", layout);
+    const busy = on => $("dcBusy").classList.toggle("show", on);
+    const finish = val => {
+      stage.removeEventListener("pointerdown", onDown); stage.removeEventListener("pointermove", onMove);
+      stage.removeEventListener("pointerup", onUp); stage.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("resize", layout);
+      ["dcRotate", "dcAuto", "dcFull", "dcOk", "dcSkip", "dcCancel"].forEach(id => $(id).onclick = null);
+      ov.classList.remove("show"); busy(false); resolve(val);
+    };
+    $("dcRotate").onclick = () => {
+      const r = mk(src.height, src.width), ctx = r.getContext("2d");
+      ctx.translate(r.width, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(src, 0, 0);
+      const H0 = src.height; src = r;
+      quad = dcOrder(quad.map(p => [H0 - 1 - p[1], p[0]]));
+      layout();
+    };
+    $("dcAuto").onclick = () => { det = detect(); quad = det.quad; hint(); draw(); if (!det.ok) toast("לא זוהה דף — סמנו ידנית"); };
+    $("dcFull").onclick = () => { quad = [[0,0],[src.width-1,0],[src.width-1,src.height-1],[0,src.height-1]]; draw(); };
+    $("dcEnhance").onchange = e => { try{ localStorage.setItem(DC_ENH_KEY, e.target.checked ? "1" : "0"); }catch(_){} };
+    $("dcMode").onchange = e => { try{ localStorage.setItem(DC_MODE_KEY, e.target.value); }catch(_){} };
+    $("dcCancel").onclick = () => finish(null);
+    $("dcSkip").onclick = () => finish(file);
+    $("dcOk").onclick = () => {
+      busy(true);
+      setTimeout(async () => {
+        try{ finish(await toFile(dcWarp(src, dcOrder(quad), $("dcEnhance").checked))); }
+        catch(e){ console.error(e); toast("החיתוך נכשל — נשמרה התמונה המקורית"); finish(file); }
+      }, 30);
+    };
+    ov.classList.add("show"); hint();
+    requestAnimationFrame(layout);
+  });
+}
+
 /* ---------- קובץ ---------- */
 async function compressImage(file){
   if (!/^image\//.test(file.type) || file.size < 1.2e6) return file;
@@ -3215,9 +3529,15 @@ async function compressImage(file){
     return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
   }catch(e){ return file; }
 }
-async function pickFile(f, autoScan){
+async function pickFile(f, autoScan, crop){
   if (!f) return;
   if (!/^image\//.test(f.type) && f.type !== "application/pdf"){ toast("אפשר לצרף תמונה או PDF"); return; }
+  // צילום / תמונה מהמכשיר: חיתוך ויישור המסמך (לפי ההגדרה: לשאול / אוטומטי / כבוי)
+  if (crop && /^image\//.test(f.type)){
+    const out = await docCrop(f, crop === "force" ? "ask" : null);
+    if (!out) return;          // ביטול
+    f = out;
+  }
   pendingFile = await compressImage(f);
   if (pendingFile.size > 7 * 1024 * 1024){ toast("הקובץ גדול מדי (עד 7MB)"); pendingFile = null; return; }
   pendingFileRemoved = false;
@@ -3229,7 +3549,15 @@ $("oInvoiceRow").addEventListener("click", e => {
   const b = e.target.closest("[data-oview-inv]"); if (b) return viewInvoice(b.dataset.oviewInv, !!b.dataset.st);
   const sh = e.target.closest("[data-oshare-inv]"); if (sh) return openInvoiceShare(sh.dataset.oshareInv);
 });
-$("iFileInput").onchange = e => { pickFile(e.target.files[0], true); e.target.value = ""; };
+$("iFileInput").onchange = e => { pickFile(e.target.files[0], true, true); e.target.value = ""; };
+$("iCamInput").onchange = e => { pickFile(e.target.files[0], true, "force"); e.target.value = ""; };
+$("camInput").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; openInvoiceForm(null); pickFile(f, true, "force"); };
+$("btnCropFile").onclick = async () => {
+  if (!pendingFile || !/^image\//.test(pendingFile.type)) return;
+  const out = await docCrop(pendingFile, "ask");
+  if (!out) return;
+  pendingFile = out; renderFileRow(out.name); scanPendingFile();
+};
 /* ---------- משיכת קובץ מצורף מ-Gmail (קריאה בלבד) ----------
    מבקשים מגוגל הרשאת gmail.readonly דרך אותה התחברות של Firebase, ומקבלים טוקן לשעה.
    הטוקן נשמר רק בלשונית הזו (sessionStorage) ולא נשלח לשום מקום חוץ מ-Gmail. */
@@ -3448,7 +3776,7 @@ $("gmList").addEventListener("click", e => { const b = e.target.closest("[data-g
     pickFile(f, true);
   });
 })();
-$("scanInput").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; openInvoiceForm(null); pickFile(f, true); };
+$("scanInput").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; openInvoiceForm(null); pickFile(f, true, true); };
 $("btnScanFile").onclick = () => scanPendingFile();
 $("btnRemoveFile").onclick = () => { pendingFile = null; pendingFileRemoved = true; renderFileRow(""); };
 
@@ -4352,6 +4680,7 @@ $("view").addEventListener("click", e => {
   const g = e.target.closest("[data-issue-order]"); if (g) return issue1007(g.dataset.issueOrder, g);
   const sd = e.target.closest("[data-send-order]"); if (sd) return openSendSheet(sd.dataset.sendOrder);
   if (e.target.closest("#btnScanInvoice")) return $("scanInput").click();
+  if (e.target.closest("#btnCamInvoice")) return $("camInput").click();
   const ol = e.target.closest("[data-open-line]"); if (ol){ openLineId = ol.dataset.openLine; search = ""; $("searchInput").value = ""; render(); window.scrollTo({ top: 0 }); return; }
   if (e.target.closest("#btnBackLines")){ openLineId = null; search = ""; $("searchInput").value = ""; render(); return; }
   const xl = e.target.closest("[data-export-line]"); if (xl) return exportLine(xl.dataset.exportLine);
