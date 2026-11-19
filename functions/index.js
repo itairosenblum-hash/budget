@@ -3,7 +3,7 @@
 // הפונקציה לא שומרת כלום. מפתח ה-Gemini מגיע מ-Secret בריפו (GEMINI_API_KEY) ומסונכרן בפריסה.
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { setGlobalOptions, logger } from "firebase-functions/v2";
@@ -66,6 +66,7 @@ export const uploadFile = onCall({ timeoutSeconds: 120, memory: "512MiB" }, asyn
     contentType: type,
     metadata: { metadata: { name: String(name || "").slice(0, 120), uploadedBy: email } }
   });
+  await auditServer(request, email, "קובץ הועלה לענן", `${String(name || "").slice(0, 120)} (${key})`);
   return { ok: true, size: buffer.length };
 });
 
@@ -79,9 +80,107 @@ export const getFile = onCall({ timeoutSeconds: 60, memory: "512MiB" }, async (r
 });
 
 export const deleteFile = onCall({ timeoutSeconds: 60 }, async (request) => {
-  await requireAllowed(request);
+  const email = await requireAllowed(request);
   await bucket().file(fileKey(request.data?.key)).delete({ ignoreNotFound: true });
+  await auditServer(request, email, "קובץ נמחק מהענן", String(request.data?.key || ""));
   return { ok: true };
+});
+
+/* ---------- יומן פעולות (LOG) ----------
+   כל פעולה באתר נשלחת לכאן ונרשמת בשני מקומות:
+   1. Firestore ← אוסף auditLog (מסמך לכל פעולה).
+   2. Storage ← audit-log/YYYY-MM.csv — קובץ חודשי שנפתח באקסל.
+   אין לקוחות שיכולים לקרוא, לערוך או למחוק את היומן (אין חוק Firestore ל-auditLog, ו-Storage סגור),
+   ולכן הוא לא מופיע באתר. רואים אותו רק ב-Firebase Console. */
+const LOG_TZ = "Asia/Jerusalem";
+const LOG_HEADER = "תאריך ושעה,משתמש,שם,פעולה,על מה,פרטים,מכשיר\r\n";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ilParts = (d) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+  timeZone: LOG_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+}).formatToParts(d).map((p) => [p.type, p.value]));
+const ilStamp = (d) => { const p = ilParts(d); return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`; };
+const ilMonth = (d) => { const p = ilParts(d); return `${p.year}-${p.month}`; };
+const csvCell = (v) => {
+  let s = String(v ?? "").replace(/\r?\n/g, " ");
+  if (/^[=+\-@]/.test(s)) s = "'" + s;   // שלא ייפתח כנוסחה באקסל
+  return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const logStr = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+// מוסיף שורות לקובץ ה-CSV של החודש. הכתיבה מותנית בגרסת הקובץ, כך ששתי כתיבות בו-זמנית לא דורסות זו את זו.
+async function appendCsv(month, text) {
+  const f = bucket().file(`audit-log/${month}.csv`);
+  for (let i = 0; i < 8; i++) {
+    let gen = 0, prev = "﻿" + LOG_HEADER;
+    try {
+      const [meta] = await f.getMetadata();
+      gen = Number(meta.generation);
+      const [buf] = await f.download();   // אם בינתיים נכתבה גרסה חדשה — השמירה תיכשל בתנאי הגרסה וננסה שוב
+      prev = buf.toString("utf8");
+    } catch (e) {
+      if (e?.code !== 404) throw e;
+    }
+    try {
+      await f.save(prev + text, { resumable: false, contentType: "text/csv; charset=utf-8", preconditionOpts: { ifGenerationMatch: gen } });
+      return;
+    } catch (e) {
+      if (e?.code !== 412) throw e;
+      await sleep(150 * (i + 1) + Math.random() * 200);
+    }
+  }
+  throw new Error("audit csv: too many concurrent writes");
+}
+
+async function writeAudit(rows) {
+  if (!rows.length) return;
+  const at = new Date();
+  const batch = db.batch();
+  for (const r of rows) batch.set(db.collection("auditLog").doc(), Object.assign({}, r, {
+    at: FieldValue.serverTimestamp(),
+    clientAt: r.clientAt ? Timestamp.fromMillis(r.clientAt) : null,
+  }));
+  await batch.commit();
+  try {
+    const byMonth = new Map();
+    for (const r of rows) {
+      const d = new Date(r.clientAt || at.getTime());
+      const line = [ilStamp(d), r.user, r.name, r.action, r.target, r.details, r.device].map(csvCell).join(",") + "\r\n";
+      const m = ilMonth(d);
+      byMonth.set(m, (byMonth.get(m) || "") + line);
+    }
+    for (const [m, text] of byMonth) await appendCsv(m, text);
+  } catch (e) {
+    logger.error("audit csv append failed", e?.message || e);   // הרשומה כבר נשמרה ב-Firestore
+  }
+}
+const auditFrom = (request, email, source) => ({
+  user: email, name: logStr(request.auth?.token?.name, 80), source,
+});
+// רישום מהשרת עצמו (העלאה/מחיקה של קבצים) — לא מפיל את הפעולה אם הרישום נכשל
+async function auditServer(request, email, action, target) {
+  try {
+    await writeAudit([Object.assign(auditFrom(request, email, "server"), { action, target: logStr(target, 200), details: "", device: "", clientAt: Date.now() })]);
+  } catch (e) { logger.warn("audit failed", e?.message || e); }
+}
+
+export const logActions = onCall({ timeoutSeconds: 60 }, async (request) => {
+  const email = await requireAllowed(request);
+  const list = Array.isArray(request.data?.entries) ? request.data.entries.slice(0, 200) : [];
+  const device = logStr(request.data?.device, 120);
+  const nowMs = Date.now();
+  const rows = list.filter((e) => e && e.action).map((e) => {
+    const t = Number(e.at);
+    return Object.assign(auditFrom(request, email, "site"), {
+      action: logStr(e.action, 80),
+      target: logStr(e.target, 300),
+      details: logStr(e.details, 3000),
+      device,
+      // זמן הפעולה במכשיר (פעולות שנעשו בלי רשת נשלחות מאוחר יותר); זמן לא סביר → זמן השרת
+      clientAt: Number.isFinite(t) && t > nowMs - 90 * 864e5 && t < nowMs + 5 * 60e3 ? t : nowMs,
+    });
+  });
+  await writeAudit(rows);
+  return { ok: true, n: rows.length };
 });
 
 /* ---------- קריאת חשבונית ---------- */

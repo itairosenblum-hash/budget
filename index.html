@@ -1734,7 +1734,7 @@ function exportLine(id){
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, `סעיף ${l.index || ""}`.trim().slice(0, 31));
-  XLSX.writeFile(wb, `סעיף ${l.index || ""} ${c?.name || ""}.xlsx`.replace(/\s+/g, " ").trim());
+  xlsxSave(wb, `סעיף ${l.index || ""} ${c?.name || ""}.xlsx`.replace(/\s+/g, " ").trim());
 }
 
 /* =====================================================================
@@ -2053,7 +2053,7 @@ function openOrdersReportXlsx(){
   ws["!autofilter"] = { ref: `A1:M${rows.length + 1}` };
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, "1007 פתוחות");
-  XLSX.writeFile(wb, `1007 פתוחות ${fmtDateIL(todayISO()).replace(/\//g, "-")}.xlsx`);
+  xlsxSave(wb, `1007 פתוחות ${fmtDateIL(todayISO()).replace(/\//g, "-")}.xlsx`);
 }
 function budgetReportXlsx(){
   if (typeof XLSX === "undefined"){ toast("ספריית האקסל לא נטענה (אין אינטרנט?)"); return; }
@@ -2125,7 +2125,7 @@ function budgetReportXlsx(){
     used.add(name);
     XLSX.utils.book_append_sheet(wb, ws, name);
   }
-  XLSX.writeFile(wb, `${reportFileBase()}.xlsx`);
+  xlsxSave(wb, `${reportFileBase()}.xlsx`);
   toast(`הדוח הופק ✓ (${groups.length} חברות)`);
 }
 
@@ -2675,7 +2675,8 @@ async function build1007(o){
   zip.file("word/document.xml", xml);
   return zip.generateAsync({ type: "blob", mimeType: DOCX_MIME });
 }
-function downloadBlob(blob, name){
+function downloadBlob(blob, name, about = ""){
+  logAction("הורדת קובץ", name, about);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -2860,7 +2861,7 @@ async function issue1007(id, btn){
   const o = state.orders.find(x => x.id === id); if (!o) return;
   btn?.classList.add("busy");
   try{
-    downloadBlob(await build1007Pdf(o), "1007.pdf");
+    downloadBlob(await build1007Pdf(o), "1007.pdf", "הפקת 1007 · " + logOrderLabel(o));
     toast("הקובץ 1007 הופק ✓");
   }catch(e){ console.error(e); toast("ההפקה נכשלה: " + e.message); }
   finally{ btn?.classList.remove("busy"); }
@@ -2905,7 +2906,9 @@ function openFileShareSheet({ title, fileName, shareName, mime, blobP, message, 
   };
   // וואטסאפ שולח טקסט וקובץ כשתי הודעות נפרדות, לכן משתפים רק את הקובץ (הודעה אחת),
   // והנוסח מועתק ללוח כדי להדביק אותו ככיתוב אם רוצים.
+  const sendLog = (how) => logAction(how, `${fileName} · ${title}`, c.name || "");
   if (share) $("sendShare").onclick = e => withFile(e.currentTarget, async blob => {
+    sendLog("שליחה בתפריט השיתוף");
     try{ navigator.clipboard?.writeText(message); }catch(err){}
     const file = new File([blob], shareName || asciiFileName(fileName), { type: mime });
     // הקובץ נשלח יחד עם נוסח ההודעה: בוואטסאפ באנדרואיד הוא כיתוב לקובץ, במייל הוא גוף המכתב והנושא.
@@ -2919,6 +2922,7 @@ function openFileShareSheet({ title, fileName, shareName, mime, blobP, message, 
   // החלון החדש נפתח מיד בלחיצה (לפני שהקובץ מוכן) — אחרת הדפדפן חוסם אותו כחלון קופץ
   $("sendWa").onclick = e => {
     if (!wa) return;
+    sendLog("שליחה בוואטסאפ ל-" + c.mobile);
     window.open(`https://wa.me/${wa}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
     withFile(e.currentTarget, async blob => downloadBlob(blob, fileName));
   };
@@ -2926,6 +2930,7 @@ function openFileShareSheet({ title, fileName, shareName, mime, blobP, message, 
   // בטלפון עם תפריט שיתוף: הקובץ והנוסח עוברים לאפליקציית המייל דרך התפריט.
   const mailTo = (btn, to) => {
     const su = subject || fileName, body = message + "\n\nבברכה";
+    sendLog("שליחה במייל ל-" + to);
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (mobile && share){
       try{ navigator.clipboard?.writeText(to); }catch(err){}
@@ -2983,7 +2988,7 @@ function openSendSheet(id){
   });
   $("sendWord").onclick = async e => {
     e.currentTarget.classList.add("busy");
-    try{ downloadBlob(await build1007(o), "1007.docx"); }catch(err){ toast("ההפקה נכשלה: " + err.message); }
+    try{ downloadBlob(await build1007(o), "1007.docx", "הפקת 1007 (Word) · " + logOrderLabel(o)); }catch(err){ toast("ההפקה נכשלה: " + err.message); }
     finally{ e.currentTarget.classList.remove("busy"); }
   };
 }
@@ -4169,6 +4174,7 @@ function flushFiles(onProgress){
 window.addEventListener("online", () => flushFiles());
 
 async function viewInvoice(id, stamped){
+  { const li = state.invoices.find(x => x.id === id); if (li) logAction(stamped ? "צפייה במסמך החתום" : "צפייה במסמך", logItemLabel("invoices", li)); }
   try{
     const rec = await loadFile(stamped ? id + "_s" : id, { progress: true });
     if (!rec){ toast(cloudReady() ? "הקובץ לא נמצא" : "צריך להתחבר כדי לפתוח קובץ שנשמר בענן"); return; }
@@ -4802,18 +4808,135 @@ function importRowsFile(groups){
   toast(`יובאו ${addedRows} שורות` + (skipped ? ` · ${skipped} כבר היו` : "") + (newLines ? ` · ${newLines} סעיפים חדשים` : "") + (newCos ? ` · ${newCos} חברות חדשות` : ""));
 }
 
+/* =====================================================================
+   יומן פעולות (LOG) — לא מוצג באתר.
+   כל פעולה נכנסת לתור במכשיר ונשלחת לפונקציה logActions בשרת, שרושמת אותה ב-Firestore (auditLog)
+   ובקובץ CSV חודשי ב-Storage (audit-log/YYYY-MM.csv). מהאתר אי אפשר לקרוא, לערוך או למחוק את היומן.
+   שינויים בנתונים (הוספה / עדכון / מחיקה של סעיפים, חברות, 1007 וחשבוניות) נרשמים אוטומטית
+   בכל שמירה לענן — לפי ההבדל בין מה שהיה בענן למה שנשמר, כולל ערך קודם ← ערך חדש.
+   ===================================================================== */
+const LOG_QUEUE_KEY = "tzahram_log_queue";
+let logTimer = null, logBusy = false;
+function logQueue(){ try{ return JSON.parse(localStorage.getItem(LOG_QUEUE_KEY)) || []; }catch(e){ return []; } }
+function logAction(action, target = "", details = ""){
+  try{
+    const q = logQueue();
+    q.push({ id: uid(), at: Date.now(), action, target: String(target || "").slice(0, 300), details: String(details || "").slice(0, 3000) });
+    if (q.length > 3000) q.splice(0, q.length - 3000);
+    localStorage.setItem(LOG_QUEUE_KEY, JSON.stringify(q));
+  }catch(e){}
+  scheduleLogFlush();
+}
+function scheduleLogFlush(delay = 1500){ clearTimeout(logTimer); logTimer = setTimeout(flushLog, delay); }
+function deviceLabel(){
+  const ua = navigator.userAgent;
+  const os = /Android/i.test(ua) ? "Android" : /iPhone|iPad|iPod/i.test(ua) ? "iPhone/iPad" : /Windows/i.test(ua) ? "Windows" : /Mac/i.test(ua) ? "Mac" : "אחר";
+  const br = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Safari/.test(ua) ? "Safari" : "";
+  let app = false; try{ app = matchMedia("(display-mode: standalone)").matches; }catch(e){}
+  return [os, br, app ? "אפליקציה" : ""].filter(Boolean).join(" · ");
+}
+async function flushLog(){
+  if (logBusy || !cloudUser) return;
+  const batch = logQueue().slice(0, 150);
+  if (!batch.length) return;
+  logBusy = true;
+  try{
+    await callWithProgressRaw("logActions", { entries: batch, device: deviceLabel() }, { timeout: 60000 });
+    const sent = new Set(batch.map(e => e.id));
+    const rest = logQueue().filter(e => !sent.has(e.id));
+    localStorage.setItem(LOG_QUEUE_KEY, JSON.stringify(rest));
+    if (rest.length) scheduleLogFlush(300);
+  }catch(e){
+    console.warn("log flush failed", e);
+    scheduleLogFlush(60000);   // בלי רשת / הפונקציה עוד לא נפרסה — הפעולות נשארות בתור וננסה שוב
+  }finally{ logBusy = false; }
+}
+window.addEventListener("online", () => scheduleLogFlush(500));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushLog(); });
+
+/* ---------- תיאור שינויים בנתונים ---------- */
+const LOG_LISTS = [
+  ["b", "budgetLines", ["סעיף נוסף", "סעיף עודכן", "סעיף נמחק"]],
+  ["c", "companies",   ["חברה נוספה", "חברה עודכנה", "חברה נמחקה"]],
+  ["o", "orders",      ["1007 נוספה", "1007 עודכנה", "1007 נמחקה"]],
+  ["i", "invoices",    ["מסמך נוסף", "מסמך עודכן", "מסמך נמחק"]],
+];
+const LOG_FIELDS = {
+  index: "מס' סעיף", companyId: "חברה", orderNumber: "מס' הזמנה", requisition: "מס' דרישה", amount: "סכום",
+  openDate: "ת.פ", validUntil: "תוקף", vatMode: "מע\"מ בסעיף", year: "שנה", closed: "סעיף סגור", title: "כותרת", notes: "הערות",
+  name: "שם", email: "אימייל", hp: "ח.פ", contact: "איש קשר", phone: "טלפון", mobile: "נייד",
+  date: "תאריך", endDate: "תאריך סיום", number: "מספר", serial: "סודר", tzadi: "צ'", vehicle: "סוג כלי", hours: "שעות מנוע",
+  unit: "יחידה", repairs: "תיקונים", details: "פירוט", flag: "סימון", budgetLineId: "סעיף", reserve: "שריון",
+  priceBefore: "מחיר לפני מע\"מ", priceTotal: "מחיר כולל מע\"מ", price: "מחיר", orderId: "1007",
+  docType: "סוג מסמך", allocationNumber: "מס' הקצאה", beforeVat: "לפני מע\"מ", vat: "מע\"מ", total: "סה\"כ",
+  description: "תיאור", hasFile: "קובץ מצורף", fileName: "שם קובץ", stamped: "חותמת",
+};
+const LOG_SKIP = new Set(["_u", "id", "endDateFromInv", "fileType"]);
+function logOrderLabel(o){
+  if (!o) return "";
+  const c = companyById(o.companyId);
+  return [o.number ? `הזמנה ${o.number}` : "", o.serial ? `סודר ${o.serial}` : "", o.tzadi ? `צ' ${o.tzadi}` : "", c?.name || ""].filter(Boolean).join(" · ");
+}
+function logItemLabel(key, it){
+  if (key === "budgetLines") return "סעיף " + budgetLabel(it);
+  if (key === "companies") return it.name || "";
+  if (key === "orders") return "1007 " + logOrderLabel(it);
+  const c = companyById(it.companyId);
+  return [`${it.docType || "חשבונית"} ${it.number || ""}`.trim(), c?.name || "", it.total ? fmtMoney(it.total) : ""].filter(Boolean).join(" · ");
+}
+function logValue(k, v){
+  if (v == null || v === "") return "—";
+  if (k === "companyId") return companyById(v)?.name || v;
+  if (k === "budgetLineId") return budgetLabel(budgetById(v)) || v;
+  if (k === "orderId") return logOrderLabel(orderById(v)) || v;
+  if (k === "stamped") return v && typeof v === "object" ? `נחתם${v.date ? " בתאריך " + fmtDateIL(v.date) : ""}` : "כן";
+  if (typeof v === "boolean") return v ? "כן" : "לא";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return fmtDateIL(v);
+  if (typeof v === "object") return JSON.stringify(v).slice(0, 200);
+  return String(v);
+}
+function logFieldName(k){ return LOG_FIELDS[k] || k; }
+function logFields(it){
+  return Object.keys(it).filter(k => !LOG_SKIP.has(k) && it[k] != null && it[k] !== "" && it[k] !== false)
+    .map(k => `${logFieldName(k)}: ${logValue(k, it[k])}`).join(" | ");
+}
+function logChanges(a, b){
+  const empty = v => v == null || v === "";
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !LOG_SKIP.has(k));
+  return keys.filter(k => !(empty(a[k]) && empty(b[k])) && JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+    .map(k => `${logFieldName(k)}: ${logValue(k, a[k])} ← ${logValue(k, b[k])}`).join(" | ");
+}
+// prev — הנתונים כפי שהיו בענן (במבנה של syncedJson), cur — מה שנשמר עכשיו
+function logStateDiff(prev, cur){
+  const out = [];
+  for (const [short, key, [added, updated, removed]] of LOG_LISTS){
+    const before = new Map((prev[short] || []).map(x => [x.id, x]));
+    const after = new Map((cur[key] || []).map(x => [x.id, x]));
+    for (const [id, it] of after){
+      const old = before.get(id);
+      if (!old) out.push([added, logItemLabel(key, it), logFields(it)]);
+      else { const ch = logChanges(old, it); if (ch) out.push([updated, logItemLabel(key, it), ch]); }
+    }
+    for (const [id, it] of before) if (!after.has(id)) out.push([removed, logItemLabel(key, it), logFields(it)]);
+  }
+  return out;
+}
+function xlsxSave(wb, name){ XLSX.writeFile(wb, name); logAction("הורדת קובץ", name); }
+
 /* ---------- backup ---------- */
 $("btnExport").onclick = () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `tzahram-budget-${new Date().toISOString().slice(0, 10)}.json`;
+  logAction("גיבוי לקובץ JSON", a.download);
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 $("importInput").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try{
     const data = JSON.parse(await f.text());
+    logAction("ייבוא מקובץ", f.name);
     if (Array.isArray(data.importRows)){ importRowsFile(data.importRows); e.target.value = ""; return; }
     state = mergeStates(state, migrateState(Object.assign(defaultState(), data)));
     saveState(); render(); toast("הגיבוי מוזג ✓");
@@ -4866,6 +4989,7 @@ function initFirebase(){
         if (cloudUser !== user) return;   // התנתק או החליף חשבון בינתיים
         startListener();
         flushFiles();
+        logAction("כניסה לאתר", connectedLabel());
       } else {
         docRef = null; lastRemoteJson = null; sharedFrom = null; shareMembers = [];
         setSyncStatus("", "לא מחובר · לחצו להתחברות לסנכרון");
@@ -4915,6 +5039,7 @@ async function addShare(){
     batch.set(docRef, { members: firebase.firestore.FieldValue.arrayUnion(email) }, { merge: true });
     await batch.commit();
     input.value = "";
+    logAction("שיתוף נוסף", email);
     toast("השיתוף נוסף ✓");
   }catch(e){
     console.error(e);
@@ -4930,6 +5055,7 @@ async function removeShare(email){
     batch.delete(fbDb.collection("invites").doc(email));
     batch.set(docRef, { members: firebase.firestore.FieldValue.arrayRemove(email) }, { merge: true });
     await batch.commit();
+    logAction("שיתוף הוסר", email);
     toast("השיתוף הוסר");
   }catch(e){ console.error(e); toast("ההסרה נכשלה: " + (e.message || e.code || "")); }
 }
@@ -4971,6 +5097,8 @@ async function pushNow(){
   if (json === lastRemoteJson) return;
   setSyncStatus("syncing", "שומר בענן...");
   const done = () => setTimeout(() => { if (cloudUser) setSyncStatus("on", connectedLabel()); }, 300);
+  let logEntries = [];
+  try{ if (lastRemoteJson) logEntries = logStateDiff(JSON.parse(lastRemoteJson), state); }catch(e){ console.warn("log diff failed", e); }
   try{
     // מסירים מחיקות ישנות מ-90 יום כדי שהמסמך לא יגדל לנצח.
     const cutoff = now() - 90 * 864e5;
@@ -4980,6 +5108,7 @@ async function pushNow(){
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       updatedBy: cloudUser.email || "",
     }, { merge: true });
+    for (const [action, target, details] of logEntries) logAction(action, target, details);
     done();
   }catch(e){
     console.error(e);
@@ -4996,7 +5125,12 @@ function signIn(){
     if (e.code !== "auth/popup-closed-by-user") toast("ההתחברות נכשלה: " + (e.message || e.code));
   });
 }
-function signOut(){ if (fbAuth) fbAuth.signOut(); }
+async function signOut(){
+  if (!fbAuth) return;
+  logAction("התנתקות");
+  try{ await flushLog(); }catch(e){}
+  fbAuth.signOut();
+}
 
 function renderSyncPanel(){
   const p = $("syncPanel");
