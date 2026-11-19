@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>יומן פעולות · תקציב אחזקה</title>
+<meta name="theme-color" content="#3F5126">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.13.0/firebase-app-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.13.0/firebase-auth-compat.js"></script>
+<!-- יומן הפעולות של האתר. פתוח רק למנהל: הפונקציה readLog בשרת בודקת את חשבון ה-Google. -->
+<style>
+  :root{
+    --bg:#F7F5EE; --card:#FFFEF9; --card-2:#EFEBDD; --ink:#23281C; --ink-soft:#626A55; --border:#E0DBC8;
+    --pri:#4E6530; --pri-tint:#E7ECDB; --amber:#E0A526; --amber-ink:#8A6110; --amber-tint:#FBF0D6;
+    --danger:#B5533C; --danger-tint:#F7E7E1; --good:#3D7A52; --good-tint:#E2F0E6; --wa:#1FA855; --wa-tint:#DFF4E6;
+    --hdr:#3F5126; --shadow:0 1px 2px rgba(35,40,28,.06), 0 6px 20px rgba(35,40,28,.07);
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#151912; --card:#1D2219; --card-2:#262D21; --ink:#ECEEE6; --ink-soft:#A2AB95; --border:#343D2C;
+      --pri:#93AE68; --pri-tint:#26301C; --amber:#E8B850; --amber-ink:#E8B850; --amber-tint:#33291A;
+      --danger:#E28468; --danger-tint:#3A2420; --good:#7FC495; --good-tint:#1E3326; --wa:#3CCB74; --wa-tint:#17321F;
+      --hdr:#232B1B; --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 24px rgba(0,0,0,.35); color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'Heebo',-apple-system,sans-serif;
+    padding-bottom:calc(30px + env(safe-area-inset-bottom,0px));-webkit-tap-highlight-color:transparent;}
+  header{background:var(--hdr);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 14px;
+    display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5;}
+  header h1{margin:0;font-size:19px;font-weight:800;flex:1;}
+  header a, header button{color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:999px;
+    padding:8px 13px;font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;}
+  main{max-width:860px;margin:0 auto;padding:14px 12px;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);padding:14px;}
+  .center{text-align:center;padding:40px 18px;}
+  .btn{background:var(--pri);color:#fff;border:0;border-radius:999px;padding:12px 22px;font:inherit;font-weight:800;font-size:15px;cursor:pointer;}
+  .chips{display:flex;gap:7px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none;}
+  .chips::-webkit-scrollbar{display:none;}
+  .chip{flex:none;border:1px solid var(--border);background:var(--card);color:var(--ink);border-radius:999px;
+    padding:7px 13px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;}
+  .chip.on{background:var(--pri);border-color:var(--pri);color:#fff;}
+  .row{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;}
+  input, select{font:inherit;font-size:15px;color:var(--ink);background:var(--card-2);border:1px solid var(--border);
+    border-radius:12px;padding:9px 12px;min-width:0;}
+  input[type=search]{flex:1 1 200px;}
+  select{flex:0 1 auto;}
+  .range{display:none;gap:8px;align-items:center;margin-top:10px;}
+  .range.show{display:flex;}
+  .range input{flex:1;}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 4px;}
+  .stat{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:8px 10px;min-width:0;}
+  .stat b{display:block;font-size:20px;font-weight:800;}
+  .stat span{font-size:12.5px;color:var(--ink-soft);}
+  .day{font-weight:800;font-size:14px;color:var(--ink-soft);margin:18px 4px 8px;display:flex;justify-content:space-between;}
+  .ent{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px 12px;margin-bottom:7px;}
+  .ent-top{display:flex;align-items:center;gap:8px;}
+  .time{font-variant-numeric:tabular-nums;font-weight:700;font-size:13.5px;color:var(--ink-soft);flex:none;direction:ltr;}
+  .badge{flex:none;font-size:12.5px;font-weight:800;border-radius:999px;padding:3px 9px;background:var(--card-2);color:var(--ink-soft);}
+  .k-add{background:var(--good-tint);color:var(--good);}
+  .k-upd{background:var(--amber-tint);color:var(--amber-ink);}
+  .k-del{background:var(--danger-tint);color:var(--danger);}
+  .k-send{background:var(--wa-tint);color:var(--wa);}
+  .k-file{background:var(--pri-tint);color:var(--pri);}
+  .who{margin-inline-start:auto;font-size:13px;font-weight:600;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%;}
+  .target{margin-top:5px;font-weight:600;font-size:15px;line-height:1.35;word-break:break-word;}
+  .details{margin-top:7px;padding-top:7px;border-top:1px dashed var(--border);font-size:13.5px;line-height:1.6;}
+  .details b{font-weight:700;color:var(--ink-soft);}
+  .chg{color:var(--amber-ink);font-weight:700;}
+  .details div{word-break:break-word;}
+  .details .meta{color:var(--ink-soft);margin-top:6px;font-size:12.5px;}
+  .empty{color:var(--ink-soft);text-align:center;padding:30px 10px;}
+  .note{font-size:13px;color:var(--amber-ink);background:var(--amber-tint);border-radius:12px;padding:9px 12px;margin-top:10px;}
+  .spin{display:inline-block;width:22px;height:22px;border:3px solid var(--border);border-top-color:var(--pri);border-radius:50%;animation:s 0.8s linear infinite;}
+  @keyframes s{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+<header>
+  <h1>📜 יומן פעולות</h1>
+  <button id="btnRefresh" hidden>רענון</button>
+  <a href="./">לאתר</a>
+</header>
+<main id="main"><div class="center"><span class="spin"></span></div></main>
+
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBUMy3aTcGNJjCju2zO-bIwwlevRXCfUk0",
+  authDomain: "budget-73660.firebaseapp.com",
+  projectId: "budget-73660",
+};
+const ADMIN_EMAIL = "itai.rosenblum@gmail.com";
+const DAY = 864e5;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const dayKey = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const hhmm = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+function dayTitle(key){
+  const [y, m, d] = key.split("-").map(Number);
+  const t = new Date(y, m - 1, d).getTime(), today = startOfDay(new Date());
+  const rel = t === today ? "היום · " : t === today - DAY ? "אתמול · " : "";
+  return `${rel}יום ${DAYS[new Date(t).getDay()]} ${pad(d)}/${pad(m)}/${y}`;
+}
+
+// סוגי פעולות לסינון ולצבע
+const KINDS = [
+  { id: "all", label: "הכל" },
+  { id: "change", label: "שינויים", re: /נוסף|נוספה|עודכן|עודכנה/ },
+  { id: "del", label: "מחיקות", re: /נמחק/ },
+  { id: "send", label: "שליחות", re: /שליחה/ },
+  { id: "file", label: "קבצים והפקות", re: /הורדת|הפקת|גיבוי|ייבוא|קובץ|צפייה/ },
+  { id: "login", label: "כניסות", re: /כניסה|התנתקות|שיתוף/ },
+];
+function kindClass(a){
+  if (/נמחק/.test(a)) return "k-del";
+  if (/נוסף|נוספה/.test(a)) return "k-add";
+  if (/עודכן|עודכנה/.test(a)) return "k-upd";
+  if (/שליחה/.test(a)) return "k-send";
+  if (/הורדת|הפקת|גיבוי|ייבוא|קובץ|צפייה/.test(a)) return "k-file";
+  return "";
+}
+const PERIODS = [
+  { id: "today", label: "היום", range: () => [startOfDay(new Date()), Date.now() + DAY] },
+  { id: "week", label: "7 ימים", range: () => [startOfDay(new Date()) - 6 * DAY, Date.now() + DAY] },
+  { id: "month", label: "החודש", range: () => { const d = new Date(); return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), Date.now() + DAY]; } },
+  { id: "prev", label: "חודש קודם", range: () => { const d = new Date(); return [new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), new Date(d.getFullYear(), d.getMonth(), 1).getTime()]; } },
+  { id: "custom", label: "טווח…" },
+];
+
+let user = null, rows = [], truncated = false, loading = false;
+const ui = { period: "week", kind: "all", who: "", q: "", from: "", to: "" };
+
+const app = firebase.initializeApp(FIREBASE_CONFIG);
+const auth = firebase.auth(app);
+auth.getRedirectResult().catch(() => {});
+auth.onAuthStateChanged(u => {
+  user = u;
+  if (!u) return showSignIn();
+  if ((u.email || "").toLowerCase() !== ADMIN_EMAIL) return showMsg("🔒", "היומן פתוח רק למנהל האתר.", `מחובר כ-<span dir="ltr">${esc(u.email)}</span>`, true);
+  buildShell(); load();
+});
+
+function showSignIn(){
+  $("btnRefresh").hidden = true;
+  $("main").innerHTML = `<div class="card center"><div style="font-size:40px">📜</div>
+    <h2 style="margin:8px 0 6px">יומן פעולות</h2><p style="color:var(--ink-soft);margin:0 0 18px">צריך להתחבר עם חשבון ה-Google של המנהל.</p>
+    <button class="btn" id="btnIn">התחברות עם Google</button></div>`;
+  $("btnIn").onclick = () => {
+    const p = new firebase.auth.GoogleAuthProvider();
+    p.setCustomParameters({ prompt: "select_account" });
+    auth.signInWithPopup(p).catch(e => { if (/popup-blocked|operation-not-supported|cancelled-popup/.test(e.code)) auth.signInWithRedirect(p); });
+  };
+}
+function showMsg(icon, title, sub = "", withSwitch = false){
+  $("btnRefresh").hidden = true;
+  $("main").innerHTML = `<div class="card center"><div style="font-size:40px">${icon}</div><h2 style="margin:8px 0 6px">${title}</h2>
+    <p style="color:var(--ink-soft);margin:0 0 16px">${sub}</p>${withSwitch ? `<button class="btn" id="btnOut">החלפת חשבון</button>` : ""}</div>`;
+  if (withSwitch) $("btnOut").onclick = () => auth.signOut();
+}
+
+async function call(name, data){
+  const token = await user.getIdToken();
+  const res = await fetch(`https://europe-west1-${FIREBASE_CONFIG.projectId}.cloudfunctions.net/${name}`, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ data }),
+  });
+  const body = await res.json().catch(() => null);
+  if (res.ok && body && "result" in body) return body.result;
+  throw new Error(body?.error?.message || (res.status === 404 ? "הפונקציה readLog עוד לא נפרסה" : `שגיאה ${res.status}`));
+}
+
+function currentRange(){
+  if (ui.period !== "custom") return PERIODS.find(p => p.id === ui.period).range();
+  const f = ui.from ? new Date(ui.from + "T00:00").getTime() : Date.now() - 30 * DAY;
+  const t = ui.to ? new Date(ui.to + "T00:00").getTime() + DAY : Date.now() + DAY;
+  return [f, t];
+}
+async function load(){
+  if (loading) return;
+  loading = true;
+  $("list").innerHTML = `<div class="center"><span class="spin"></span></div>`;
+  try{
+    const [from, to] = currentRange();
+    const r = await call("readLog", { from, to });
+    rows = r.rows || []; truncated = !!r.truncated;
+    fillWho(); renderList();
+  }catch(e){
+    $("list").innerHTML = `<div class="empty">הטעינה נכשלה: ${esc(e.message)}</div>`;
+  }finally{ loading = false; }
+}
+
+function buildShell(){
+  $("btnRefresh").hidden = false;
+  $("btnRefresh").onclick = load;
+  $("main").innerHTML = `
+    <div class="card">
+      <div class="chips" id="periods">${PERIODS.map(p => `<button class="chip${p.id === ui.period ? " on" : ""}" data-p="${p.id}">${p.label}</button>`).join("")}</div>
+      <div class="range${ui.period === "custom" ? " show" : ""}" id="range">
+        <input type="date" id="from" value="${ui.from}"><span>עד</span><input type="date" id="to" value="${ui.to}">
+      </div>
+      <div class="chips" id="kinds" style="margin-top:10px">${KINDS.map(k => `<button class="chip${k.id === ui.kind ? " on" : ""}" data-k="${k.id}">${k.label}</button>`).join("")}</div>
+      <div class="row">
+        <input type="search" id="q" placeholder="חיפוש: חברה, מס' הזמנה, צ', חשבונית…" value="${esc(ui.q)}">
+        <select id="who"><option value="">כל המשתמשים</option></select>
+        <button class="chip" id="btnCsv">⬇️ אקסל</button>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div id="list"></div>`;
+  $("periods").onclick = e => {
+    const b = e.target.closest("[data-p]"); if (!b) return;
+    ui.period = b.dataset.p;
+    $("periods").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === b));
+    $("range").classList.toggle("show", ui.period === "custom");
+    if (ui.period !== "custom") load();
+  };
+  const onRange = () => { ui.from = $("from").value; ui.to = $("to").value; if (ui.from || ui.to) load(); };
+  $("from").onchange = onRange; $("to").onchange = onRange;
+  $("kinds").onclick = e => {
+    const b = e.target.closest("[data-k]"); if (!b) return;
+    ui.kind = b.dataset.k;
+    $("kinds").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === b));
+    renderList();
+  };
+  $("q").oninput = e => { ui.q = e.target.value; renderList(); };
+  $("who").onchange = e => { ui.who = e.target.value; renderList(); };
+  $("btnCsv").onclick = downloadCsv;
+}
+function fillWho(){
+  const users = new Map();
+  for (const r of rows) if (!users.has(r.user)) users.set(r.user, r.name || r.user);
+  if (ui.who && !users.has(ui.who)) ui.who = "";
+  $("who").innerHTML = `<option value="">כל המשתמשים</option>` +
+    [...users].map(([e, n]) => `<option value="${esc(e)}"${e === ui.who ? " selected" : ""}>${esc(n)}</option>`).join("");
+}
+function filtered(){
+  const kind = KINDS.find(k => k.id === ui.kind);
+  const words = ui.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter(r => {
+    if (ui.who && r.user !== ui.who) return false;
+    if (kind?.re && !kind.re.test(r.action)) return false;
+    if (words.length){
+      const hay = `${r.action} ${r.target} ${r.details} ${r.name} ${r.user}`.toLowerCase();
+      if (!words.every(w => hay.includes(w))) return false;
+    }
+    return true;
+  });
+}
+function renderList(){
+  const list = filtered();
+  const n = re => list.filter(r => re.test(r.action)).length;
+  $("stats").innerHTML = [
+    [list.length, "פעולות"], [new Set(list.map(r => r.user)).size, "משתמשים"],
+    [n(/נוסף|נוספה|עודכן|עודכנה/), "שינויים"], [n(/נמחק/), "מחיקות"],
+  ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  if (!list.length){ $("list").innerHTML = `<div class="empty">אין פעולות בטווח ובסינון שנבחרו.</div>`; return; }
+  const groups = new Map();
+  for (const r of list){ const k = dayKey(r.at); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  $("list").innerHTML = (truncated ? `<div class="note">מוצגות 3,000 הפעולות האחרונות בטווח — כדי לראות ישנות יותר בחרו טווח קצר יותר.</div>` : "") +
+    [...groups].map(([k, items]) => `<div class="day"><span>${dayTitle(k)}</span><span>${items.length}</span></div>` +
+      items.map(entHtml).join("")).join("");
+}
+// "שדה: ערך" — שם השדה מודגש; בעדכון "ערך קודם ← ערך חדש" מסומן בצבע
+function detailHtml(p){
+  const i = p.indexOf(": ");
+  if (i < 0) return `<div>${esc(p)}</div>`;
+  const k = p.slice(0, i), v = p.slice(i + 2);
+  const ch = v.split(" ← ");
+  return `<div><b>${esc(k)}:</b> ${ch.length === 2 ? `${esc(ch[0])} <span class="chg">← ${esc(ch[1])}</span>` : esc(v)}</div>`;
+}
+function entHtml(r){
+  const parts = String(r.details || "").split(" | ").filter(Boolean);
+  return `<div class="ent">
+    <div class="ent-top"><span class="time">${hhmm(r.at)}</span><span class="badge ${kindClass(r.action)}">${esc(r.action)}</span>
+      <span class="who" title="${esc(r.user)}">${esc(r.name || r.user)}</span></div>
+    ${r.target ? `<div class="target">${esc(r.target)}</div>` : ""}
+    <div class="details">${parts.map(detailHtml).join("")}
+      <div class="meta"><span dir="ltr">${esc(r.user)}</span>${r.device ? ` · ${esc(r.device)}` : ""}${r.source === "server" ? " · נרשם בשרת" : ""}</div></div>
+  </div>`;
+}
+function downloadCsv(){
+  const cell = v => { let s = String(v ?? "").replace(/\r?\n/g, " "); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = filtered().map(r => { const d = new Date(r.at);
+    return [`${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,
+      r.user, r.name, r.action, r.target, r.details, r.device].map(cell).join(","); });
+  const csv = "﻿תאריך ושעה,משתמש,שם,פעולה,על מה,פרטים,מכשיר\r\n" + lines.join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `יומן פעולות ${dayKey(Date.now())}.csv`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+</script>
+</body>
+</html>

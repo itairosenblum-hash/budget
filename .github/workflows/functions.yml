@@ -18,7 +18,7 @@ concurrency:
 
 env:
   PROJECT: budget-73660
-  SERVICES: scaninvoice uploadfile getfile deletefile logactions
+  SERVICES: scaninvoice uploadfile getfile deletefile logactions readlog
 
 jobs:
   deploy:

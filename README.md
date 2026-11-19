@@ -38,6 +38,7 @@
 הפקת 1007, הורדת קבצים ודוחות, שליחה בוואטסאפ / מייל / תפריט שיתוף, צפייה בחשבוניות, העלאה ומחיקה של קבצים בענן, שיתוף, גיבוי וייבוא.
 פעולות שנעשו בלי רשת נשמרות בתור במכשיר ונשלחות כשחוזרת הרשת (עם השעה המקורית).
 
+- **עמוד היומן (הכי נוח):** `log.html` — נפתח מכפתור "📜 יומן פעולות" בהגדרות, שמופיע רק כשמחוברים עם itai.rosenblum@gmail.com (והשרת בודק שוב — הפונקציה `readLog`). סינון לפי תקופה, סוג פעולה, משתמש וחיפוש, עם פירוט כל פעולה בעברית והורדה לאקסל.
 - **קובץ חודשי (אקסל):** [Firebase Console ← Storage](https://console.firebase.google.com/project/budget-73660/storage) ← תיקייה `audit-log` ← `YYYY-MM.csv` ← Download.
 - **כל רשומה בנפרד:** [Firebase Console ← Firestore](https://console.firebase.google.com/project/budget-73660/firestore/data/~2FauditLog) ← אוסף `auditLog`.
 

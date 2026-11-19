@@ -183,6 +183,30 @@ export const logActions = onCall({ timeoutSeconds: 60 }, async (request) => {
   return { ok: true, n: rows.length };
 });
 
+// עמוד היומן (log.html) — קריאה בלבד, רק למנהל. מחזיר את הפעולות בטווח תאריכים, מהחדשה לישנה.
+export const readLog = onCall({ timeoutSeconds: 60, memory: "512MiB" }, async (request) => {
+  const t = request.auth?.token;
+  if (!t?.email || !t.email_verified) throw new HttpsError("unauthenticated", "נדרשת התחברות");
+  if (t.email.toLowerCase() !== ADMIN_EMAIL) throw new HttpsError("permission-denied", "היומן פתוח רק למנהל");
+  const nowMs = Date.now();
+  const to = Number.isFinite(Number(request.data?.to)) ? Number(request.data.to) : nowMs + 864e5;
+  const from = Number.isFinite(Number(request.data?.from)) ? Number(request.data.from) : to - 31 * 864e5;
+  const limit = Math.min(Math.max(Number(request.data?.limit) || 3000, 1), 5000);
+  const snap = await db.collection("auditLog")
+    .where("clientAt", ">=", Timestamp.fromMillis(from))
+    .where("clientAt", "<", Timestamp.fromMillis(to))
+    .orderBy("clientAt", "desc").limit(limit).get();
+  const rows = snap.docs.map((d) => {
+    const x = d.data();
+    return {
+      id: d.id, at: x.clientAt?.toMillis?.() || x.at?.toMillis?.() || 0,
+      user: x.user || "", name: x.name || "", action: x.action || "", target: x.target || "",
+      details: x.details || "", device: x.device || "", source: x.source || "",
+    };
+  });
+  return { rows, truncated: rows.length === limit };
+});
+
 /* ---------- קריאת חשבונית ---------- */
 
 const SCAN_INSTRUCTIONS = `You extract structured data from a supplier invoice (חשבונית מס / חשבונית מס קבלה / חשבון עסקה / קבלה) issued to an Israeli military vehicle-maintenance unit (forklifts, cranes and other engineering equipment).

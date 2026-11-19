@@ -4816,6 +4816,7 @@ function importRowsFile(groups){
    בכל שמירה לענן — לפי ההבדל בין מה שהיה בענן למה שנשמר, כולל ערך קודם ← ערך חדש.
    ===================================================================== */
 const LOG_QUEUE_KEY = "tzahram_log_queue";
+const LOG_ADMIN = "itai.rosenblum@gmail.com";   // רק לחשבון הזה מופיע הכפתור לעמוד היומן (והשרת בודק שוב)
 let logTimer = null, logBusy = false;
 function logQueue(){ try{ return JSON.parse(localStorage.getItem(LOG_QUEUE_KEY)) || []; }catch(e){ return []; } }
 function logAction(action, target = "", details = ""){
@@ -4871,6 +4872,7 @@ const LOG_FIELDS = {
   docType: "סוג מסמך", allocationNumber: "מס' הקצאה", beforeVat: "לפני מע\"מ", vat: "מע\"מ", total: "סה\"כ",
   description: "תיאור", hasFile: "קובץ מצורף", fileName: "שם קובץ", stamped: "חותמת",
 };
+const LOG_MONEY = new Set(["amount", "reserve", "priceBefore", "priceTotal", "price", "beforeVat", "vat", "total"]);
 const LOG_SKIP = new Set(["_u", "id", "endDateFromInv", "fileType"]);
 function logOrderLabel(o){
   if (!o) return "";
@@ -4890,6 +4892,8 @@ function logValue(k, v){
   if (k === "budgetLineId") return budgetLabel(budgetById(v)) || v;
   if (k === "orderId") return logOrderLabel(orderById(v)) || v;
   if (k === "stamped") return v && typeof v === "object" ? `נחתם${v.date ? " בתאריך " + fmtDateIL(v.date) : ""}` : "כן";
+  if (k === "vatMode") return v === "total" ? "כולל מע\"מ" : v === "before" ? "לפני מע\"מ" : String(v);
+  if (typeof v === "number" && LOG_MONEY.has(k)) return fmtMoney(v);
   if (typeof v === "boolean") return v ? "כן" : "לא";
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return fmtDateIL(v);
   if (typeof v === "object") return JSON.stringify(v).slice(0, 200);
@@ -5146,6 +5150,7 @@ function renderSyncPanel(){
         ${cloudUser.photoURL ? `<img src="${escapeHtml(cloudUser.photoURL)}" alt="">` : ""}
         <div style="min-width:0;flex:1;"><div style="font-weight:800;">${escapeHtml(cloudUser.displayName || "")}</div><div style="font-size:13px;color:var(--ink-soft);direction:ltr;text-align:right;">${escapeHtml(cloudUser.email || "")}</div></div>
       </div>
+      ${(cloudUser.email || "").toLowerCase() === LOG_ADMIN ? `<a class="btn-ghost" href="log.html" style="display:block;width:100%;text-align:center;text-decoration:none;margin-bottom:8px;">📜 יומן פעולות</a>` : ""}
       <button class="btn-ghost" style="width:100%;" id="btnSignOut">התנתקות</button>
       <div class="divider"></div>
       <div class="section-title" style="margin:0 2px 10px;"><span>👥 שיתוף</span></div>
