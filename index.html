@@ -2367,7 +2367,10 @@ function budgetFilterLabel(){
 function budgetLabel(b){
   if (!b) return "";
   const c = companyById(b.companyId);
-  return [b.index ? `#${b.index}` : "", c?.name || b.title || "", b.orderNumber ? `הזמנה ${b.orderNumber}` : ""].filter(Boolean).join(" · ");
+  const t = String(b.title || "").trim();
+  // תיאור הסעיף (אם יש) נוסף בסוגריים בסוף; בסעיף בלי חברה הוא משמש כשם
+  const label = [b.index ? `#${b.index}` : "", c?.name || t || "", b.orderNumber ? `הזמנה ${b.orderNumber}` : ""].filter(Boolean).join(" · ");
+  return c?.name && t ? `${label} (${t})` : label;
 }
 
 
