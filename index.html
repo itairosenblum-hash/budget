@@ -2487,15 +2487,17 @@ function openOrderForm(id, preset){
   $("orderFormTitle").textContent = o ? `עריכת שורה ${o.serial || ""}${o.number ? ` · הזמנה ${o.number}` : ""}` : "הזמנת עבודה חדשה (1007)";
   const companies = [...state.companies].sort((a, b) => String(a.name).localeCompare(String(b.name), "he"));
   $("oCompany").innerHTML = `<option value="">— בחירת חברה —</option>` + companies.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
-  $("oBudget").innerHTML = `<option value="">— ללא סעיף —</option>` + sortedLines().map(b => `<option value="${b.id}">${escapeHtml(budgetLabel(b))}</option>`).join("");
   fillDatalists();
-  // סעיף ברירת מחדל: מהקריאה (שורה חדשה בסעיף), או הסעיף היחיד של החברה שנבחרה
+  // סעיף ברירת מחדל: מהקריאה (שורה חדשה בסעיף), או הסעיף הפעיל היחיד של החברה שנבחרה
   let lineId = o?.budgetLineId || preset?.budgetLineId || "";
   if (!o && !lineId && preset?.companyId){
-    const own = state.budgetLines.filter(b => b.companyId === preset.companyId);
+    const own = state.budgetLines.filter(b => b.companyId === preset.companyId && !lineClosed(b));
     if (own.length === 1) lineId = own[0].id;
   }
   const line = budgetById(lineId);
+  // ברשימה רק סעיפים פעילים — סעיף סגור מופיע רק אם ההזמנה כבר משויכת אליו
+  const lineOpts = sortedLines().filter(b => !lineClosed(b) || b.id === lineId);
+  $("oBudget").innerHTML = `<option value="">— ללא סעיף —</option>` + lineOpts.map(b => `<option value="${b.id}">${escapeHtml(budgetLabel(b))}${lineClosed(b) ? " 🔒 סגור" : ""}</option>`).join("");
   $("oBudget").value = lineId;
   $("oCompany").value = o?.companyId || line?.companyId || preset?.companyId || "";
   setDate("oDate", o?.date || todayISO());
