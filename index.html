@@ -2536,7 +2536,12 @@ async function crLoad(){
     const db = firebase.firestore(crApp);
     const [eq, st] = await Promise.all([db.collection("equipment").get(), db.collection("sites").get()]);
     let users = [];
-    try{ users = (await db.collection("users").get()).docs.map(d => d.data()); }catch(e){ /* אין הרשאה לרשימת המשתמשים — מסתפקים באחראי האתר */ }
+    try{ users = (await db.collection("users").get()).docs.map(d => d.data()); }
+    catch(e){
+      // אין הרשאת קריאה ישירה לרשימת המשתמשים — דרך פונקציית השרת siteContacts של מערכת התסקירים
+      try{ users = ((await crApp.functions("me-west1").httpsCallable("siteContacts")()).data?.people || []).map(u => ({ fullname: u.name, phone: u.phone, siteIds: u.siteIds })); }
+      catch(e2){ console.warn("siteContacts", e2); }
+    }
     const sites = st.docs.map(d => { const x = d.data(); return { id: String(x.id ?? d.id), name: String(x.name || ""), manager: String(x.manager || ""), phone: String(x.phone || "") }; });
     const people = users.filter(u => u && u.role !== "admin" && u.phone).map(u => ({ name: String(u.fullname || u.username || ""), phone: String(u.phone),
       sites: (Array.isArray(u.siteIds) ? u.siteIds : String(u.siteIds || u.siteId || "").split(",")).map(x => String(x).trim()).filter(Boolean) }));
