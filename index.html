@@ -457,6 +457,13 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
   .flag-ic.open{background:#F08C00;}
   .flag-note{font-size:12px;color:#D93025;font-weight:700;margin-top:2px;white-space:normal;}
   .flag-field label{display:flex;align-items:center;gap:6px;}
+  .contact-pick{margin-top:8px;display:flex;flex-direction:column;gap:6px;}
+  .contact-pick:empty{display:none;}
+  .contact-pick .cp-src{font-size:12.5px;color:var(--ink-soft);}
+  .contact-pick .cp-chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .contact-pick .chip-btn{text-align:right;line-height:1.35;}
+  .contact-pick .chip-btn small{display:block;font-weight:400;opacity:.85;direction:ltr;text-align:right;}
+  .contact-pick select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--ink);}
   .co-flag{display:inline-block;font-size:11px;font-weight:800;padding:1px 7px;border-radius:999px;background:var(--amber-tint);color:var(--amber-ink);vertical-align:2px;}
   .co-flag.bad{background:var(--danger-tint);color:var(--danger);}
   .co-lines{border-top:1px solid var(--border);background:var(--card-2);}
@@ -792,7 +799,7 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
     </div>
     <div class="field"><label for="oRepairs">אבקש לבצע את התיקונים הבאים (תאור התיקון)</label><textarea id="oRepairs" rows="3"></textarea></div>
     <div class="field"><label for="oDetails">התיקון יבוצע</label><textarea id="oDetails" rows="3"></textarea></div>
-    <div class="field"><label for="oContact">איש קשר (שם וטלפון)</label><textarea id="oContact" rows="2" placeholder="לדוגמה: איתי רוזנבלום 050-0000000"></textarea></div>
+    <div class="field"><label for="oContact">איש קשר (שם וטלפון)</label><textarea id="oContact" rows="2" placeholder="לדוגמה: איתי רוזנבלום 050-0000000"></textarea><div id="oContactPick" class="contact-pick"></div></div>
     <div class="field flag-field"><label for="oFlag"><span class="flag-ic">!</span> לטיפול שלי (משאירים ריק כשהטיפול הסתיים)</label><input id="oFlag" placeholder="לדוגמה: לבדוק מחיר / לעדכן תאריך"></div>
     <div class="field-group-title">תקציב (לא מודפס בטופס)</div>
     <div class="field"><label for="oReserve" id="oReserveLabel">סכום לשריון</label><input id="oReserve" class="ltr money" inputmode="decimal" autocomplete="off">
@@ -947,6 +954,8 @@ try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncT
     <summary><span>⚙️ הגדרות</span><small>סנכרון, שיתוף, גיבוי ושחזור</small></summary>
     <div class="settings-body">
     <div id="syncPanel"></div>
+    <div class="divider"></div>
+    <div id="cranesPanel"></div>
     <div class="divider"></div>
     <details class="cfg" id="cfgDetails">
       <summary>הגדרת Firebase (פעם אחת)</summary>
@@ -2484,6 +2493,134 @@ function fillDatalists(){
 }
 // אנשי קשר ברירת מחדל — מתמלאים בכל הזמנה חדשה, ובהפקה של הזמנה שאין בה איש קשר
 const DEFAULT_CONTACT = "גבריאל פיליבה 052-920-7209\nבמידה ואין זמינות - אורן סמה 052-222-4700";
+/* ===== מערכת התסקירים (Firebase cranes-a0759) — קריאה בלבד =====
+   מהצ' מוצאים את הכלי ואת האתר (היחידה) שלו, ובטופס ה-1007 בוחרים איש קשר:
+   האחראי של האתר, משתמשים שמשויכים לאתר, או ברירת המחדל. */
+const CRANES_CFG = { apiKey: "AIzaSyDDDPT3cjlyTzhU0iFe-A7y2YlZW-iTdIk", authDomain: "cranes-a0759.firebaseapp.com",
+  projectId: "cranes-a0759", storageBucket: "cranes-a0759.firebasestorage.app", messagingSenderId: "832258069678",
+  appId: "1:832258069678:web:480d3c72f423725677c93f" };
+const CR_KEY = "tzahram_cranes_cache", CR_LINK = "tzahram_cranes_linked";
+let crApp = null, crAuth = null, crUser = null, crLoading = false;
+let crData = (() => { try{ return JSON.parse(localStorage.getItem(CR_KEY)) || null; }catch(e){ return null; } })();
+const crNorm = t => String(t ?? "").replace(/\D/g, "").replace(/^0+/, "");
+const crPhone = p => { const d = String(p ?? "").replace(/\D/g, "").replace(/^972/, "0"); return d.length === 10 ? `${d.slice(0,3)}-${d.slice(3,6)}-${d.slice(6)}` : d; };
+function crInit(){
+  if (crApp) return true;
+  if (typeof firebase === "undefined") return false;
+  try{
+    crApp = firebase.apps.find(a => a.name === "cranes") || firebase.initializeApp(CRANES_CFG, "cranes");
+    crAuth = firebase.auth(crApp);
+    crAuth.getRedirectResult().catch(e => { if (e?.code && e.code !== "auth/no-auth-event") toast("החיבור למערכת התסקירים נכשל: " + (e.message || e.code)); });
+    crAuth.onAuthStateChanged(u => { crUser = u; if (u){ localStorage.setItem(CR_LINK, "1"); crLoad(); } renderCranesPanel(); renderContactPick(); });
+    return true;
+  }catch(e){ console.warn("cranes init", e); return false; }
+}
+function cranesConnect(){
+  if (!crInit()){ toast("ספריית Firebase לא נטענה (אין אינטרנט?)"); return; }
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  crAuth.signInWithPopup(provider).catch(e => {
+    if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/cancelled-popup-request"].includes(e.code)) return crAuth.signInWithRedirect(provider);
+    if (e.code !== "auth/popup-closed-by-user") toast("החיבור למערכת התסקירים נכשל: " + (e.message || e.code));
+  });
+}
+function cranesDisconnect(){
+  localStorage.removeItem(CR_LINK); localStorage.removeItem(CR_KEY); crData = null;
+  if (crAuth) crAuth.signOut();
+  renderCranesPanel(); renderContactPick();
+}
+async function crLoad(){
+  if (!crApp || !crUser || crLoading) return;
+  crLoading = true; renderCranesPanel();
+  try{
+    const db = firebase.firestore(crApp);
+    const [eq, st] = await Promise.all([db.collection("equipment").get(), db.collection("sites").get()]);
+    let users = [];
+    try{ users = (await db.collection("users").get()).docs.map(d => d.data()); }catch(e){ /* אין הרשאה לרשימת המשתמשים — מסתפקים באחראי האתר */ }
+    const sites = st.docs.map(d => { const x = d.data(); return { id: String(x.id ?? d.id), name: String(x.name || ""), manager: String(x.manager || ""), phone: String(x.phone || "") }; });
+    const people = users.filter(u => u && u.role !== "admin" && u.phone).map(u => ({ name: String(u.fullname || u.username || ""), phone: String(u.phone),
+      sites: (Array.isArray(u.siteIds) ? u.siteIds : String(u.siteIds || u.siteId || "").split(",")).map(x => String(x).trim()).filter(Boolean) }));
+    const equipment = eq.docs.map(d => { const x = d.data(); return { t: crNorm(x.serialNumber), siteId: String(x.siteId ?? ""), type: String(x.type || ""), name: String(x.name || "") }; }).filter(e => e.t);
+    crData = { at: Date.now(), sites, people, equipment };
+    try{ localStorage.setItem(CR_KEY, JSON.stringify(crData)); }catch(e){}
+  }catch(e){
+    console.error(e);
+    toast(e?.code === "permission-denied" ? "לחשבון הזה אין הרשאת קריאה במערכת התסקירים" : "טעינה ממערכת התסקירים נכשלה");
+  }
+  crLoading = false; renderCranesPanel(); renderContactPick();
+}
+function crFind(tzadi){
+  const t = crNorm(tzadi); if (!t || !crData) return null;
+  const e = crData.equipment.find(x => x.t === t); if (!e) return null;
+  return { eq: e, site: crData.sites.find(s => s.id === e.siteId) || null };
+}
+function crSiteByName(name){
+  const n = String(name || "").trim(); if (!n || !crData) return null;
+  return crData.sites.find(s => s.name.trim() === n) || null;
+}
+function crContacts(site){
+  if (!site || !crData) return [];
+  const out = [];
+  if (site.manager || site.phone) out.push({ name: site.manager || "אחראי האתר", phone: crPhone(site.phone) });
+  for (const p of crData.people) if (p.sites.includes(site.id) && !out.some(o => crNorm(o.phone) === crNorm(p.phone))) out.push({ name: p.name, phone: crPhone(p.phone) });
+  return out;
+}
+function cranesApplyTzadi(){
+  const f = crFind($("oTzadi").value);
+  if (f){
+    if (!$("oUnit").value.trim() && f.site?.name) $("oUnit").value = f.site.name;
+    if (!$("oVehicle").value.trim() && (f.eq.type || f.eq.name)) $("oVehicle").value = [f.eq.type, f.eq.name].filter(Boolean).join(" ").trim();
+  }
+  renderContactPick();
+}
+function renderContactPick(){
+  const box = $("oContactPick"); if (!box) return;
+  if (!crData){
+    box._html = ""; box.innerHTML = `<button type="button" class="chip-btn" id="cpConnect">🦺 חיבור למערכת התסקירים — לאנשי קשר לפי יחידה</button>`;
+    $("cpConnect").onclick = cranesConnect; return;
+  }
+  const f = crFind($("oTzadi").value);
+  const site = f?.site || crSiteByName($("oUnit").value);
+  const pickSite = box.dataset.site ? crData.sites.find(s => s.id === box.dataset.site) : null;
+  const cur = pickSite || site;
+  const list = crContacts(cur);
+  const src = !cur ? (f ? "הצ' נמצא במערכת התסקירים, אבל בלי אתר משויך" : $("oTzadi").value.trim() ? "הצ' לא נמצא במערכת התסקירים — אפשר לבחור יחידה:" : "בוחרים יחידה, או מקלידים צ' למעלה:")
+    : `${pickSite && pickSite !== site ? "יחידה שנבחרה" : f ? "לפי הצ'" : "לפי היחידה"}: <b>${escapeHtml(cur.name)}</b>${list.length ? "" : " — אין לה איש קשר במערכת התסקירים"}`;
+  const chips = list.map((c, i) => `<button type="button" class="chip-btn" data-cp="${i}">${escapeHtml(c.name)}<small>${escapeHtml(c.phone)}</small></button>`);
+  if (list.length > 1) chips.push(`<button type="button" class="chip-btn" data-cp="all">כל אנשי הקשר של היחידה</button>`);
+  chips.push(`<button type="button" class="chip-btn" data-cp="def">גבריאל ואורן (ברירת מחדל)</button>`);
+  if (list.length) chips.push(`<button type="button" class="chip-btn" data-cp="both">${list.length > 1 ? "היחידה" : escapeHtml(list[0].name)} + גבריאל ואורן</button>`);
+  const opts = crData.sites.slice().sort((a, b) => a.name.localeCompare(b.name, "he"))
+    .map(s => `<option value="${escapeHtml(s.id)}" ${cur && cur.id === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("");
+  const html = `<div class="cp-src">🦺 ${src}</div><div class="cp-chips">${chips.join("")}</div>
+    <select id="cpSite" aria-label="יחידה אחרת"><option value="">יחידה אחרת…</option>${opts}</select>`;
+  // בלי ציור מחדש כשלא השתנה כלום — אחרת הקשה על כפתור מיד אחרי הקלדת הצ' (שמפעילה change) נוחתת על כפתור חדש
+  if (box._html === html) return;
+  box._html = html; box.innerHTML = html;
+  const line = c => `${c.name} ${c.phone}`.trim();
+  box.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => {
+    const k = b.dataset.cp;
+    $("oContact").value = k === "def" ? DEFAULT_CONTACT : k === "all" ? list.map(line).join("\n")
+      : k === "both" ? [...list.map(line), DEFAULT_CONTACT].join("\n") : line(list[+k]);
+    box.querySelectorAll(".chip-btn").forEach(x => x.classList.toggle("on", x === b));
+  });
+  $("cpSite").onchange = e => { box.dataset.site = e.target.value; renderContactPick(); };
+}
+function renderCranesPanel(){
+  const p = $("cranesPanel"); if (!p) return;
+  const when = crData ? new Intl.DateTimeFormat("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(crData.at) : "";
+  p.innerHTML = `<div style="font-weight:800;margin-bottom:4px;">🦺 מערכת התסקירים</div>
+    <p class="hint" style="margin:0 0 10px;">${crUser ? `מחובר כ-<span dir="ltr">${escapeHtml(crUser.email || "")}</span>` : crData ? "נתונים שמורים מהחיבור הקודם" : "לא מחובר"}${crLoading ? " · טוען..." : crData ? ` · ${crData.equipment.length} כלים, ${crData.sites.length} יחידות · עודכן ${when}` : ""}.
+    בטופס 1007 — מהצ' מתמלאת היחידה, ובוחרים את איש הקשר שלה.</p>
+    <div class="sheet-actions" style="margin-top:0;">${crUser
+      ? `<button class="btn-ghost" style="flex:1" id="crRefresh">רענון נתונים</button><button class="btn-ghost" style="flex:1" id="crOff">ניתוק</button>`
+      : `<button class="btn-primary" style="flex:1" id="crOn">חיבור עם Google</button>${crData ? `<button class="btn-ghost" style="flex:1" id="crOff">ניקוי</button>` : ""}`}</div>`;
+  $("crOn") && ($("crOn").onclick = cranesConnect);
+  $("crRefresh") && ($("crRefresh").onclick = crLoad);
+  $("crOff") && ($("crOff").onclick = cranesDisconnect);
+}
+// מתחברים אוטומטית אם כבר חוברו בעבר (כדי לרענן את הנתונים); אחרת רק מהכפתור
+if (localStorage.getItem(CR_LINK)) setTimeout(crInit, 1500);
 function openOrderForm(id, preset){
   const o = state.orders.find(x => x.id === id);
   editingOrderId = o ? o.id : null;
@@ -2515,6 +2652,8 @@ function openOrderForm(id, preset){
   $("oRepairs").value = o?.repairs || "";
   $("oDetails").value = o?.details || "";
   $("oContact").value = o ? (o.contact || DEFAULT_CONTACT) : DEFAULT_CONTACT;
+  $("oContactPick").dataset.site = "";
+  renderContactPick();
   $("oFlag").value = o?.flag || "";
   const inv = o && invoiceForOrder(o.id);
   setNum("oReserve", o?.reserve ?? null);
@@ -2561,6 +2700,8 @@ $("oTzadi").addEventListener("change", () => {
   if (!$("oUnit").value) $("oUnit").value = prev.unit || "";
   if (prev.hours) $("oHours").placeholder = `קודם: ${fmtInt(prev.hours)}`;
 });
+$("oTzadi").addEventListener("change", cranesApplyTzadi);
+$("oUnit").addEventListener("change", () => renderContactPick());
 function showOrdersTab(o){
   // שורה שנוספה מתוך לשונית התקציב — נשארים בתקציב ופותחים את הסעיף שלה
   if (activeTab === "budget" && o?.budgetLineId && budgetById(o.budgetLineId)){ openLineId = o.budgetLineId; return; }
@@ -4750,8 +4891,8 @@ $("menuSummary").addEventListener("click", e => {
   const op = e.target.closest("#btnOpenPdf"); if (op) return openOrdersReportPdf(op);
   if (e.target.closest("#btnOpenXlsx")) return openOrdersReportXlsx();
 });
-$("btnSettings").onclick = () => { $("settingsFold").open = false; renderMenuSummary(); renderSyncPanel(); openSheet("overlaySettings"); };
-$("syncStatusLine").onclick = () => { $("settingsFold").open = true; renderMenuSummary(); renderSyncPanel(); openSheet("overlaySettings"); };
+$("btnSettings").onclick = () => { $("settingsFold").open = false; renderMenuSummary(); renderSyncPanel(); renderCranesPanel(); openSheet("overlaySettings"); };
+$("syncStatusLine").onclick = () => { $("settingsFold").open = true; renderMenuSummary(); renderSyncPanel(); renderCranesPanel(); openSheet("overlaySettings"); };
 window.addEventListener("scroll", () => $("topbar").classList.toggle("scrolled", window.scrollY > 4), { passive: true });
 
 /* תצוגת מחשב: כפתורי תפריט הצד, ושדה החיפוש עובר לראש אזור העבודה */
@@ -4984,7 +5125,7 @@ function initFirebase(){
   if (!cfg){ setSyncStatus("", "שמירה במכשיר בלבד · לחצו להגדרת סנכרון"); return; }
   if (typeof firebase === "undefined"){ setSyncStatus("err", "ספריית Firebase לא נטענה (אין אינטרנט?)"); return; }
   try{
-    const app = firebase.apps.length ? firebase.apps[0] : firebase.initializeApp(cfg);
+    const app = firebase.apps.find(a => a.name === "[DEFAULT]") || firebase.initializeApp(cfg);
     fbAuth = firebase.auth(app); fbDb = firebase.firestore(app);
     try{ fbFunctions = app.functions("europe-west1"); }catch(e){ console.warn("functions sdk missing", e); }
     fbAuth.getRedirectResult().catch(e => { if (e?.code && e.code !== "auth/no-auth-event") toast("ההתחברות נכשלה: " + (e.message || e.code)); });
