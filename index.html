@@ -2503,7 +2503,9 @@ const CR_KEY = "tzahram_cranes_cache", CR_LINK = "tzahram_cranes_linked";
 let crApp = null, crAuth = null, crUser = null, crLoading = false;
 let crData = (() => { try{ return JSON.parse(localStorage.getItem(CR_KEY)) || null; }catch(e){ return null; } })();
 const crNorm = t => String(t ?? "").replace(/\D/g, "").replace(/^0+/, "");
-const crPhone = p => { const d = String(p ?? "").replace(/\D/g, "").replace(/^972/, "0"); return d.length === 10 ? `${d.slice(0,3)}-${d.slice(3,6)}-${d.slice(6)}` : d; };
+const crPhone = p => { let d = String(p ?? "").replace(/\D/g, "").replace(/^972/, "");
+  if (d.length === 9 && !d.startsWith("0")) d = "0" + d;   // טלפון שנשמר בלי ה-0 בהתחלה (544533660 → 054-453-3660)
+  return d.length === 10 ? `${d.slice(0,3)}-${d.slice(3,6)}-${d.slice(6)}` : d; };
 function crInit(){
   if (crApp) return true;
   if (typeof firebase === "undefined") return false;
@@ -2594,9 +2596,7 @@ function renderContactPick(){
   const src = !cur ? (f ? "הצ' נמצא במערכת התסקירים, אבל בלי אתר משויך" : $("oTzadi").value.trim() ? "הצ' לא נמצא במערכת התסקירים — אפשר לבחור יחידה:" : "בוחרים יחידה, או מקלידים צ' למעלה:")
     : `${pickSite && pickSite !== site ? "יחידה שנבחרה" : f ? "לפי הצ'" : "לפי היחידה"}: <b>${escapeHtml(cur.name)}</b>${list.length ? "" : " — אין לה איש קשר במערכת התסקירים"}`;
   const chips = list.map((c, i) => `<button type="button" class="chip-btn" data-cp="${i}">${escapeHtml(c.name)}<small>${escapeHtml(c.phone)}</small></button>`);
-  if (list.length > 1) chips.push(`<button type="button" class="chip-btn" data-cp="all">כל אנשי הקשר של היחידה</button>`);
-  chips.push(`<button type="button" class="chip-btn" data-cp="def">גבריאל ואורן (ברירת מחדל)</button>`);
-  if (list.length) chips.push(`<button type="button" class="chip-btn" data-cp="both">${list.length > 1 ? "היחידה" : escapeHtml(list[0].name)} + גבריאל ואורן</button>`);
+  chips.push(`<button type="button" class="chip-btn" data-cp="def">בוחן זרועי — גבריאל ואורן<small>ברירת מחדל</small></button>`);
   const opts = crData.sites.slice().sort((a, b) => a.name.localeCompare(b.name, "he"))
     .map(s => `<option value="${escapeHtml(s.id)}" ${cur && cur.id === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("");
   const html = `<div class="cp-src">🦺 ${src}</div><div class="cp-chips">${chips.join("")}</div>
@@ -2604,13 +2604,26 @@ function renderContactPick(){
   // בלי ציור מחדש כשלא השתנה כלום — אחרת הקשה על כפתור מיד אחרי הקלדת הצ' (שמפעילה change) נוחתת על כפתור חדש
   if (box._html === html) return;
   box._html = html; box.innerHTML = html;
+  // בחירה מרובה: כל כפתור מסמן / מבטל. הטקסט נבנה מחדש מהסימונים:
+  //   איש קשר יחידה  ← אנשי הקשר שסומנו
+  //   איש קשר בוחן זרועי ← ברירת המחדל (גבריאל ואורן)
   const line = c => `${c.name} ${c.phone}`.trim();
-  box.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => {
+  const btns = [...box.querySelectorAll("[data-cp]")];
+  const txt = $("oContact").value, digits = txt.replace(/\D/g, "");
+  btns.forEach(b => {
     const k = b.dataset.cp;
-    $("oContact").value = k === "def" ? DEFAULT_CONTACT : k === "all" ? list.map(line).join("\n")
-      : k === "both" ? [...list.map(line), DEFAULT_CONTACT].join("\n") : line(list[+k]);
-    box.querySelectorAll(".chip-btn").forEach(x => x.classList.toggle("on", x === b));
+    const on = k === "def" ? txt.includes(DEFAULT_CONTACT.split(" ")[1]) : !!crNorm(list[+k].phone) && digits.includes(crNorm(list[+k].phone));
+    b.classList.toggle("on", on);
   });
+  const build = () => {
+    const unit = btns.filter(b => b.dataset.cp !== "def" && b.classList.contains("on")).map(b => line(list[+b.dataset.cp]));
+    const def = btns.find(b => b.dataset.cp === "def")?.classList.contains("on");
+    const parts = [];
+    if (unit.length) parts.push("איש קשר יחידה\n" + unit.join("\n"));
+    if (def) parts.push(unit.length ? "איש קשר בוחן זרועי\n" + DEFAULT_CONTACT : DEFAULT_CONTACT);
+    $("oContact").value = parts.join("\n\n");
+  };
+  btns.forEach(b => b.onclick = () => { b.classList.toggle("on"); build(); });
   $("cpSite").onchange = e => { box.dataset.site = e.target.value; renderContactPick(); };
 }
 function renderCranesPanel(){
@@ -2659,7 +2672,7 @@ function openOrderForm(id, preset){
   $("oRepairs").value = o?.repairs || "";
   $("oDetails").value = o?.details || "";
   $("oContact").value = o ? (o.contact || DEFAULT_CONTACT) : DEFAULT_CONTACT;
-  $("oContactPick").dataset.site = "";
+  $("oContactPick").dataset.site = ""; $("oContactPick")._html = "";
   renderContactPick();
   $("oFlag").value = o?.flag || "";
   const inv = o && invoiceForOrder(o.id);
