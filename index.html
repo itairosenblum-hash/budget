@@ -2542,7 +2542,8 @@ async function crLoad(){
       try{ users = ((await crApp.functions("me-west1").httpsCallable("siteContacts")()).data?.people || []).map(u => ({ fullname: u.name, phone: u.phone, siteIds: u.siteIds })); }
       catch(e2){ console.warn("siteContacts", e2); }
     }
-    const sites = st.docs.map(d => { const x = d.data(); return { id: String(x.id ?? d.id), name: String(x.name || ""), manager: String(x.manager || ""), phone: String(x.phone || "") }; });
+    const sites = st.docs.map(d => { const x = d.data(); return { id: String(x.id ?? d.id), name: String(x.name || ""), manager: String(x.manager || ""), phone: String(x.phone || ""),
+      contacts: (Array.isArray(x.contacts) ? x.contacts : []).map(c => ({ name: String(c?.name || ""), phone: String(c?.phone || "") })).filter(c => c.name || c.phone) }; });
     const people = users.filter(u => u && u.role !== "admin" && u.phone).map(u => ({ name: String(u.fullname || u.username || ""), phone: String(u.phone),
       sites: (Array.isArray(u.siteIds) ? u.siteIds : String(u.siteIds || u.siteId || "").split(",")).map(x => String(x).trim()).filter(Boolean) }));
     const equipment = eq.docs.map(d => { const x = d.data(); return { t: crNorm(x.serialNumber), siteId: String(x.siteId ?? ""), type: String(x.type || ""), name: String(x.name || "") }; }).filter(e => e.t);
@@ -2566,7 +2567,8 @@ function crSiteByName(name){
 function crContacts(site){
   if (!site || !crData) return [];
   const out = [];
-  if (site.manager || site.phone) out.push({ name: site.manager || "אחראי האתר", phone: crPhone(site.phone) });
+  for (const c of site.contacts || []) if (!out.some(o => crNorm(o.phone) && crNorm(o.phone) === crNorm(c.phone))) out.push({ name: c.name, phone: crPhone(c.phone) });
+  if ((site.manager || site.phone) && !out.some(o => crNorm(o.phone) && crNorm(o.phone) === crNorm(site.phone))) out.push({ name: site.manager || "אחראי האתר", phone: crPhone(site.phone) });
   for (const p of crData.people) if (p.sites.includes(site.id) && !out.some(o => crNorm(o.phone) === crNorm(p.phone))) out.push({ name: p.name, phone: crPhone(p.phone) });
   return out;
 }
